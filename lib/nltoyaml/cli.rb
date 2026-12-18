@@ -6,13 +6,13 @@ module NLtoYAML
   class CLI
     USAGE = <<~TEXT.freeze
       Usage:
-        nltoyaml SCHEMA REQUEST.md [options]    turn a request into YAML
-        nltoyaml SCHEMA FOLDER [-o DIR]         turn every request in a folder into YAML, never asking
-        nltoyaml check SCHEMA                   show the settings a schema defines
-        nltoyaml guide SCHEMA                   write a guide for the people who write requests
-        nltoyaml define SCHEMA OUT.rb [-y]      write a ready settings file
+        nltoyaml DEFINITIONS REQUEST.md [options]   turn a request into YAML
+        nltoyaml DEFINITIONS FOLDER [-o DIR]        turn every request in a folder into YAML, never asking
+        nltoyaml check DEFINITIONS                  show the settings the definitions give
+        nltoyaml guide DEFINITIONS                  print a guide for the people who write requests
+        nltoyaml define DEFINITIONS OUT.rb [-y]     write a ready settings file
 
-      SCHEMA is either plain-English definitions (.md) or a ready settings file (.rb).
+      DEFINITIONS is plain-English definitions (.md) or a ready settings file (.rb).
 
     TEXT
 
