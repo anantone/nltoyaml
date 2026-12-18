@@ -1,5 +1,4 @@
 require "rake/testtask"
-require "set"
 
 Rake::TestTask.new do |t|
   t.pattern = "test/*_test.rb"

@@ -118,8 +118,12 @@ class ReaderTest < Minitest::Test
   def test_unanswered_questions_become_problems
     result, = read(website, "The theme is green or blue.")
     refute result.ok?
-    assert_equal ["Which theme colour did you mean?"], result.problems
+    assert_equal ["Which theme colour did you mean?"], result.problems.map(&:prompt)
+    assert_equal %w[green blue], result.problems.first.choices
     result = NLtoYAML::Reader.new(website).read('Use "ERB".')
-    assert_equal [%(What is "ERB"?)], result.problems
+    assert_equal [%(What is "ERB"?)], result.problems.map(&:prompt)
+    assert_equal ["template engine: ERB", "title", "ignore it"], result.problems.first.choices
+    result, = read(website, "The title is Hello World.", "type it")
+    assert_equal [NLtoYAML::Reader::Question.new("Type the title:", nil)], result.problems
   end
 end

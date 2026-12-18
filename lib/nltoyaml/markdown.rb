@@ -1,7 +1,13 @@
 module NLtoYAML
+  # Splits Markdown into sentences.
   module Markdown
     SENTENCE = /(?:"[^"]*"|“[^”]*”|\b(?:Dr|Mrs?|Ms|St|Prof|Jr|Sr|vs|e\.g|i\.e)\.|[^.!?]|[.!?](?=\S))+[.!?]*/i
+    private_constant :SENTENCE
 
+    # Each list item and paragraph is split into sentences. Headings and fenced code are skipped.
+    #
+    # @param text [String]
+    # @return [Array<String>]
     def self.sentences(text)
       chunks = [+""]
       fenced = false

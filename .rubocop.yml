@@ -1,5 +1,5 @@
 AllCops:
-  TargetRubyVersion: 3.1
+  TargetRubyVersion: 3.3
   NewCops: enable
   SuggestExtensions: false
   Exclude:
@@ -24,14 +24,6 @@ Layout/LineLength:
 Naming/MethodParameterName:
   AllowedNames: [a, b, h, m, q, s, i, at, ui]
 
-Style/EvalWithLocation:
-  Exclude:
-    - lib/nltoyaml/settings_file.rb
-
-Style/DocumentDynamicEvalDefinition:
-  Exclude:
-    - lib/nltoyaml/settings_file.rb
-
 Metrics:
   Exclude:
     - test/**/*
@@ -49,7 +41,7 @@ Metrics/PerceivedComplexity:
   Max: 10
 
 Metrics/ClassLength:
-  Max: 250
+  Max: 300
 
 Metrics/ParameterLists:
   CountKeywordArgs: false

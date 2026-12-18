@@ -1,14 +1,7 @@
 require_relative "test_helper"
 
 class CLITest < Minitest::Test
-  def run_cli(*args, input: "")
-    out = StringIO.new
-    err = StringIO.new
-    status = NLtoYAML::CLI.new(input: StringIO.new(input), out:, err:).run(args)
-    [status, out.string, err.string]
-  end
-
-  def example(path) = File.join(EXAMPLES, path)
+  include CLIHelpers
 
   def test_asks_then_saves
     Dir.mktmpdir do |dir|

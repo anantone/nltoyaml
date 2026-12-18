@@ -1,8 +1,17 @@
 module NLtoYAML
+  # Reads one sentence of a request.
   class Reader
     Quote = Struct.new(:text, :at, :stop)
     Pick = Struct.new(:value, :phrase, :qualified, :quote)
-    Result = Struct.new(:sentence, :settings, :notes, :problems, :ignored, :skipped, :overrides, :kept) do
+    # A question left without an answer. Its choices are the possible answers, or nil when any
+    # text will do. An answer is one of the choices, or its number counting from 1.
+    Question = Struct.new(:prompt, :choices) do
+      # @return [String] the prompt
+      def to_s = prompt
+    end
+    # What one sentence set, and the questions it left without an answer (problems, a list of {Question}).
+    Result = Struct.new(:sentence, :settings, :notes, :problems, :ignored, :skipped, :overrides, :kept,
+                        :removed) do
       def ok? = problems.empty?
     end
 
@@ -10,20 +19,28 @@ module NLtoYAML
                               |reads?|says?)\b)\s*/ix
     CLAUSE_END = /[,;:]|\bbut\b|\b(?:and|or|so|then)\s+(?=(?:i|we|you|it|they|use|make|set|want|like|prefer
                                                           |choose|pick|go|keep|change|switch|try|need|please)\b)/ix
+    private_constant :Quote, :Pick, :COPULA, :CLAUSE_END
 
+    # @param schema [Schema]
+    # @param asker [NoAsker] answers the questions an unclear sentence raises
     def initialize(schema, asker = NoAsker.new)
       @schema = schema
       @asker = asker
     end
 
-    def read(sentence)
+    # @param sentence [String]
+    # @param context [Hash{String => Object}] values set by earlier sentences, by key: a setting that
+    #   fits them is preferred when a word could be for two settings
+    # @return [Result]
+    def read(sentence, context = {})
       @sentence = sentence
+      @context = context
       @problems = []
       @ignored = []
       @found = {}
       @excluded = {}
       read_quotes
-      @said = @schema.mentions(@plain)
+      @said = unshadowed(@schema.mentions(@plain))
       @named = @said.flat_map(&:settings).uniq
       @negated = negations
       take_values
@@ -43,6 +60,15 @@ module NLtoYAML
         text = (m[1] || m[2]).strip
         @quotes << Quote.new(text, m.begin(0), m.end(0)) unless text.empty? || @quotes.any? { _1.text == text }
         " " * m[0].length
+      end
+    end
+
+    # Names inside a value of another setting aren't mentions: in "a tree with leaves", "with
+    # leaves" is a state, and doesn't name the leaves.
+    def unshadowed(mentions)
+      spans = @schema.settings.reject(&:quoted?).flat_map { |s| s.find(@plain).map { _1.at..._1.stop } }
+      mentions.reject do |m|
+        spans.any? { |span| span.begin <= m.at && m.stop <= span.end && (span.begin...span.end) != (m.at...m.stop) }
       end
     end
 
@@ -104,7 +130,7 @@ module NLtoYAML
     end
 
     def ask_owner(q, named)
-      options = named.map { [_1.phrase, [_1]] } + all_of(named)
+      options = named.map { [_1.label, [_1]] } + all_of(named)
       Array(ask(%("#{q.text}" is for which setting?), options)).each { add_quote(_1, q) }
     end
 
@@ -112,7 +138,7 @@ module NLtoYAML
       near = nearest(named, q.at...q.stop)
       return add_quote(guess, q) if near.nil? || near == guess
 
-      options = [[guess.phrase, [guess]], [near.phrase, [near]]]
+      options = [[guess.label, [guess]], [near.label, [near]]]
       Array(ask(%("#{q.text}" is for which setting?), options)).each { add_quote(_1, q) }
     end
 
@@ -131,18 +157,18 @@ module NLtoYAML
 
     def place_options(q, preferred)
       matches = @schema.settings.select { _1.whole?(q.text) }.flat_map do |s|
-        s.find(q.text).map { |h| ["#{s.phrase}: #{h.value}", [s, h]] }
+        s.find(q.text).map { |h| ["#{s.label}: #{h.value}", [s, h]] }
       end
       others = @schema.quoted.reject { @found.key?(_1) || preferred.include?(_1) }
-      preferred.map { [_1.phrase, [_1, nil]] } + matches + others.map { [_1.phrase, [_1, nil]] }
+      preferred.map { [_1.label, [_1, nil]] } + matches + others.map { [_1.label, [_1, nil]] }
     end
 
     def settle_conflicts
       @found.to_a.each do |s, picks|
         values = picks.map(&:value).uniq
-        next if values.size < 2
+        next if values.size < 2 || s.many?
 
-        keep = ask("Which #{s.phrase} did you mean?", values.map { [s.quoted? ? %("#{_1}") : _1, _1] })
+        keep = ask("Which #{s.label} did you mean?", values.map { [s.quoted? ? %("#{_1}") : _1, _1] })
         next unless keep
 
         @found[s] = picks.select { _1.value == keep }
@@ -151,13 +177,26 @@ module NLtoYAML
     end
 
     def settle_missing
-      (@named + @excluded.keys).uniq.reject { @found.key?(_1) }.each { _1.quoted? ? ask_text(_1) : ask_choice(_1) }
+      missing = (@named + @excluded.keys).uniq.reject { @found.key?(_1) || (_1.many? && @excluded.key?(_1)) }
+      (missing - shadowed).each { _1.quoted? ? ask_text(_1) : ask_choice(_1) }
+    end
+
+    # Settings named only by words that also name another setting, which got a value or fits
+    # better: in "a zebra with a long tongue", the dragon's tongue isn't missing a value.
+    def shadowed
+      @named.select do |s|
+        @said.select { _1.settings.include?(s) }.all? do |m|
+          others = m.settings - [s]
+          others.any? && (others.any? { @found.key?(_1) } || !fitting(m.settings).include?(s))
+        end
+      end
     end
 
     def ask_choice(s)
       excluded = @excluded.fetch(s, []).uniq
       left = s.choices - excluded
       return if left.empty?
+      return add(s, left.first) if excluded.any? && left.size == 1
 
       word = unknown_word(s)
       close = word ? left.select { similar?(word, _1) } : []
@@ -166,9 +205,9 @@ module NLtoYAML
     end
 
     def choice_prompt(s, excluded, word)
-      if excluded.any? then "You said not #{excluded.join(" or ")}. Which #{s.phrase} then?"
-      elsif word then %(I don't know "#{word}" as a #{s.phrase}. Which one did you mean?)
-      else "Which #{s.phrase} did you mean?"
+      if excluded.any? then "You said not #{excluded.join(" or ")}. Which #{s.label} then?"
+      elsif word then %(I don't know "#{word}" as a #{s.label}. Which one did you mean?)
+      else "Which #{s.label} did you mean?"
       end
     end
 
@@ -176,8 +215,8 @@ module NLtoYAML
       skip = ["leave it out", :skip]
       return ask(prompt, left.map { [_1, _1] } + [skip]) unless close.any? && close.size < left.size
 
-      answer = ask(prompt, close.map { [_1, _1] } + [["another #{s.phrase}", :more], skip])
-      answer == :more ? ask("Which #{s.phrase} then?", (left - close).map { [_1, _1] } + [skip]) : answer
+      answer = ask(prompt, close.map { [_1, _1] } + [["another #{s.label}", :more], skip])
+      answer == :more ? ask("Which #{s.label} then?", (left - close).map { [_1, _1] } + [skip]) : answer
     end
 
     def similar?(word, value)
@@ -201,16 +240,20 @@ module NLtoYAML
     def ask_text(s)
       guess = words_after(s)
       options = guess ? [[%("#{guess}"), guess]] : []
-      prompt = guess ? %(The #{s.phrase} has no quotes. Did you mean "#{guess}"?) : "What should the #{s.phrase} be?"
-      answer = ask(prompt, options + [["type it", :type], ["leave it out", :skip]])
+      prompt = guess ? %(The #{s.label} has no quotes. Did you mean "#{guess}"?) : "What should the #{s.label} be?"
+      answer = ask(prompt, options + [[TYPE_IT, :type], ["leave it out", :skip]])
       if answer == :type
-        answer = @asker.text(@sentence, "Type the #{s.phrase}:")&.strip
-        @problems << "What should the #{s.phrase} be?" if answer.nil?
+        prompt = "Type the #{s.label}:"
+        answer = @asker.text(@sentence, prompt)&.strip
+        @problems << Question.new(prompt, nil) if answer.nil?
       end
       add(s, answer) if answer.is_a?(String) && !answer.empty?
     end
 
     def owners(candidates, range, label)
+      return candidates if candidates.size < 2
+
+      candidates = fitting(candidates)
       return candidates if candidates.size < 2
 
       pool = candidates & @named
@@ -220,7 +263,24 @@ module NLtoYAML
       near = nearest(pool, range)
       return [near] if near
 
-      ask("#{label} is for which setting?", pool.map { [_1.phrase, [_1]] } + all_of(pool)) || []
+      ask("#{label} is for which setting?", pool.map { [_1.label, [_1]] } + all_of(pool)) || []
+    end
+
+    # Of settings that belong to choices, the ones whose choice is made ("a zebra with a long
+    # tongue" is a zebra's tongue), else the ones whose choice is still open.
+    def fitting(candidates)
+      made = candidates.select { chosen(_1) == _1.owner&.last }
+      return made if made.any?(&:only)
+
+      open = candidates.reject { _1.only && chosen(_1) }
+      open.any? ? open : candidates
+    end
+
+    # The value chosen so far for the setting s belongs to, in this sentence or earlier ones.
+    def chosen(s)
+      key = s.owner&.first or return
+      picks = @found.find { |o, _| o.key == key }&.last
+      picks ? picks.first.value : @context[key]
     end
 
     def nearest(pool, range)
@@ -264,10 +324,11 @@ module NLtoYAML
     end
 
     def ask(prompt, options)
-      index = @asker.choose(@sentence, prompt, options.map(&:first))
+      choices = options.map(&:first)
+      index = @asker.choose(@sentence, prompt, choices)
       return options[index][1] if index
 
-      @problems << prompt
+      @problems << Question.new(prompt, choices)
       nil
     end
 
@@ -281,18 +342,16 @@ module NLtoYAML
 
     def exclude(setting, value) = (@excluded[setting] ||= []) << value
 
-    def result
-      values = {}
-      notes = {}
-      @schema.settings.each do |s|
-        next unless (picks = @found[s])
+    # All the values found for a list, the first one otherwise.
+    def value_of(s) = s.many? ? @found[s].map(&:value).uniq : @found[s].first.value
 
-        values[s.key] = picks.first.value
-        shade = picks.find(&:qualified)
-        notes[s.key] = shade.phrase if shade
-      end
-      skipped = values.empty? && @problems.empty? && @ignored.empty? && @named.empty? && @excluded.empty?
-      Result.new(@sentence, values, notes, @problems, @ignored, skipped, [], {})
+    def result
+      found = @schema.settings.select { @found.key?(_1) }
+      values = found.to_h { [_1.key, value_of(_1)] }
+      notes = found.filter_map { |s| (shade = @found[s].find(&:qualified)) && [s.key, shade.phrase] }.to_h
+      removed = @excluded.select { |s, _| s.many? }.to_h { |s, gone| [s.key, gone.uniq] }
+      skipped = values.empty? && [@problems, @ignored, @named, @excluded].all?(&:empty?)
+      Result.new(@sentence, values, notes, @problems, @ignored, skipped, [], {}, removed)
     end
   end
 end

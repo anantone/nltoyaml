@@ -28,6 +28,24 @@ class ScriptedAsker
   end
 end
 
+module CLIHelpers
+  def run_cli(*args, input: "")
+    out = StringIO.new
+    err = StringIO.new
+    status = NLtoYAML::CLI.new(input: StringIO.new(input), out:, err:).run(args)
+    [status, out.string, err.string]
+  end
+
+  def example(path) = File.join(EXAMPLES, path)
+
+  # Writes answer after the question with this prompt in an answers file.
+  def answer(file, prompt, answer)
+    text = File.read(file)
+    line = text.lines.find { _1.include?(prompt) } or raise "no question #{prompt.inspect} in #{file}"
+    File.write(file, text.sub(line, "#{line.chomp} #{answer}\n"))
+  end
+end
+
 module ReaderHelpers
   def website = @website ||= NLtoYAML.load(File.join(EXAMPLES, "website/definitions.md"))
 

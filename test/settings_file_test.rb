@@ -52,6 +52,56 @@ class SettingsFileTest < Minitest::Test
     end
   end
 
+  def test_writing_a_settings_file_leaves_filler_alone
+    before = NLtoYAML::FILLER.map(&:dup)
+    NLtoYAML::Writer.ruby(website)
+    assert_equal before, NLtoYAML::FILLER
+  end
+
+  def test_settings_files_are_read_never_run
+    Dir.mktmpdir do |dir|
+      marker = File.join(dir, "ran")
+      path = File.join(dir, "settings.rb")
+      File.write(path, <<~RUBY)
+        File.write(#{marker.inspect}, "top level")
+        def words(list) = File.write(#{marker.inspect}, "words")
+        `touch #{marker}`
+        COLOURS = %w[red green].freeze
+        SETTINGS = {
+          "colour" => { names: words(%w[colour]), values: words(COLOURS), shades: system("touch #{marker}") },
+          title: { names: words(["title", "name"]), say: "Called %s." }
+        }
+        at_exit { File.write(#{marker.inspect}, "exit") }
+      RUBY
+      schema = NLtoYAML.load(path)
+      refute File.exist?(marker), "loading a settings file ran code from it"
+      assert_equal %w[red green], schema["colour"].choices
+      assert schema["colour"].qualifiers
+      assert_equal %w[title name], schema["title"].names
+    end
+  end
+
+  def test_code_in_values_is_refused_not_run
+    Dir.mktmpdir do |dir|
+      marker = File.join(dir, "ran")
+      [
+        %(words(`touch #{marker}`.split)),
+        %(words(%w[a b].map { File.write(#{marker.inspect}, "") })),
+        %(words(["a", "\#{File.write(#{marker.inspect}, "")}"])),
+        %(words(LIST)),
+        %(words(SELF))
+      ].each do |values|
+        path = File.join(dir, "settings.rb")
+        loop = values.include?("SELF") ? "SELF = SELF\n" : ""
+        settings = %(SETTINGS = { "a" => { names: words(%w[a]), values: #{values} } }\n)
+        File.write(path, "def words(list) = list\n#{loop}#{settings}")
+        error = assert_raises(NLtoYAML::Error, values) { NLtoYAML.load(path) }
+        assert_match(/settings\.rb/, error.message)
+      end
+      refute File.exist?(marker)
+    end
+  end
+
   def test_bad_files_are_reported
     Dir.mktmpdir do |dir|
       {

@@ -1,11 +1,35 @@
 module NLtoYAML
+  # One setting: its key, the names it goes by and the values it takes.
   class Setting
     Hit = Struct.new(:at, :stop, :value, :phrase, :qualified)
+    private_constant :Hit
 
-    attr_reader :key, :phrase, :values
-    attr_accessor :names, :quoted, :qualifiers, :say
+    # @return [String] the YAML key
+    attr_reader :key
+    # @return [String] the name used in messages, like "theme colour"
+    attr_reader :phrase
+    # @return [Hash{String => String}] each word accepted, mapped to the value it stands for
+    attr_reader :values
+    # @return [Array<String>] the names a request can use for it
+    attr_accessor :names
+    # @return [Boolean] true if shades like "light green" are read as the plain value
+    attr_accessor :qualifiers
+    # @return [Boolean] true if it takes a list of values instead of one
+    attr_accessor :many
+    # @return [String, Array<String>, nil] the value used when a request doesn't mention it
+    attr_accessor :default
+    # @return [Hash{String => String}, nil] the choice it belongs to, like {"animal" => "dragon"}:
+    #   it's only set when that setting has that value
+    attr_accessor :only
+    # @return [Hash{String => Array<String>}, nil] values of other settings it can't go with, like
+    #   {"state" => ["leafless"]}: leaves aren't set for a leafless tree
+    attr_accessor :never
+    # Set to true if it takes any text in quotes instead of values (see {#quoted?}).
+    attr_writer :quoted
 
-    def initialize(key:, phrase:, names:, values: {}, quoted: false, qualifiers: false, say: nil)
+    # Takes the attributes above as keywords, plus say: a format string for {#describe}, with %s for the value.
+    def initialize(key:, phrase:, names:, values: {}, quoted: false, qualifiers: false, say: nil, many: false,
+                   default: nil, only: nil, never: nil)
       @key = key
       @phrase = phrase
       @names = names
@@ -13,12 +37,31 @@ module NLtoYAML
       @quoted = quoted
       @qualifiers = qualifiers
       @say = say
+      @many = many
+      @default = default
+      @only = only
+      @never = never
     end
 
+    # @return [Boolean] true if it takes any text in quotes instead of values
     def quoted? = @quoted
 
+    # @return [Boolean] true if it takes a list of values
+    def many? = @many
+
+    # @return [Array(String, String), nil] the key and value of the choice it belongs to
+    def owner = @only&.first
+
+    # @return [Array<String>] where it goes in the YAML: ["dragon", "tongue"] for the key "dragon.tongue"
+    def path = key.split(".")
+
+    # @return [String] its name in messages: "tongue", or "dragon's tongue" for one that belongs to a choice
+    def label = @only ? "#{owner.last}'s #{phrase}" : phrase
+
+    # @return [Array<String>] the distinct values
     def choices = @values.values.uniq
 
+    # @return [String] the say: format string, or a default like "The theme colour will be %s."
     def say_template
       return @say if @say
 
@@ -26,8 +69,11 @@ module NLtoYAML
       quoted? ? "The #{phrase} will be “%s”." : "The #{phrase} will be %s."
     end
 
-    def describe(value) = format(say_template, value)
+    # @param value [String, Array<String>]
+    # @return [String] a sentence like "The theme colour will be green."
+    def describe(value) = format(say_template, value.is_a?(Array) ? NLtoYAML.listing(value, "and") : value)
 
+    # @private
     def compile(filler)
       return self if quoted?
       raise Error, "#{key} has no values" if @values.empty?
@@ -40,6 +86,7 @@ module NLtoYAML
       self
     end
 
+    # @private
     def find(text)
       return [] if quoted?
 
@@ -50,6 +97,7 @@ module NLtoYAML
       end
     end
 
+    # @private
     def whole?(text) = !quoted? && text.match?(@whole)
   end
 end

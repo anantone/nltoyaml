@@ -2,27 +2,38 @@ require "optparse"
 require_relative "../nltoyaml"
 
 module NLtoYAML
+  # The nltoyaml command.
   class CLI
     USAGE = <<~TEXT.freeze
       Usage:
         nltoyaml SCHEMA REQUEST.md [options]    turn a request into YAML
+        nltoyaml SCHEMA FOLDER [-o DIR]         turn every request in a folder into YAML, never asking
         nltoyaml check SCHEMA                   show the settings a schema defines
+        nltoyaml guide SCHEMA                   write a guide for the people who write requests
         nltoyaml define SCHEMA OUT.rb [-y]      write a ready settings file
 
       SCHEMA is either plain-English definitions (.md) or a ready settings file (.rb).
 
     TEXT
 
+    # @param input [IO] where answers are typed
+    # @param out [IO] where results go
+    # @param err [IO] where errors go
     def initialize(input: $stdin, out: $stdout, err: $stderr)
       @input = input
       @out = out
       @err = err
     end
 
+    # Runs the command.
+    #
+    # @param argv [Array<String>] the command-line arguments
+    # @return [Integer] the exit status
     def run(argv)
       case argv.first
       when "check" then check(argv.drop(1))
       when "define" then define(argv.drop(1))
+      when "guide" then guide(argv.drop(1))
       else convert(argv)
       end
     rescue Error, OptionParser::ParseError, SystemCallError, Psych::Exception => e
@@ -32,23 +43,78 @@ module NLtoYAML
     private
 
     Options = Struct.new(:output, :yes, :questions, :answers, :show)
+    private_constant :USAGE, :Options
 
     def convert(argv)
-      options = Options.new("config.yml", false, true, nil, nil)
+      options = Options.new(nil, false, true, nil, nil)
       parser = convert_parser(options)
       schema_path, request_path, *extra = parser.parse(argv)
       return show(options.show, parser) if options.show
       return error(parser.help) unless request_path && extra.empty?
+      return batch(schema_path, request_path, options) if File.directory?(request_path)
 
+      convert_one(schema_path, request_path, options)
+    end
+
+    def convert_one(schema_path, request_path, options)
+      options.output ||= "config.yml"
       ui = options.output == "-" ? @err : @out
       schema = load_schema(schema_path, ui) or return 1
       answers = options.answers && Answers.new(options.answers)
       request = read_request(ui, schema, request_path, options.questions, answers)
-      problems = request.problems.size
-      return error("\n#{problems} sentence(s) still need an answer. Nothing saved.") if problems.positive?
+      return unanswered(ui, request, options.answers, answers) if request.problems.any?
       return error("\nNo settings found.") if request.config.empty?
 
       finish(ui, schema, request, options, answers)
+    end
+
+    def batch(schema_path, folder, options)
+      return error("With a folder, each request gets its own answers file: leave out -a.") if options.answers
+      if options.output && !File.directory?(options.output)
+        return error("With a folder, -o should name a folder for the YAML files.")
+      end
+
+      schema = load_schema(schema_path, @out) or return 1
+      outcomes = Batch.new(schema, folder, output: options.output, skip: [schema_path]).run { report_batch(_1) }
+      return error("No requests (.md files) in #{folder}.") if outcomes.empty?
+
+      batch_summary(outcomes)
+    end
+
+    def report_batch(outcome)
+      name = File.basename(outcome.request)
+      case outcome.status
+      when :done then @out.puts "ok #{name}: saved #{outcome.file}"
+      when :waiting then @out.puts "?? #{name}: #{outcome.questions} question(s) waiting in #{outcome.file}"
+      else @out.puts "-- #{name}: nothing to set"
+      end
+    end
+
+    def batch_summary(outcomes)
+      done = outcomes.count { _1.status == :done }
+      @out.puts "\n#{done} of #{outcomes.size} request(s) done."
+      return 0 if done == outcomes.size
+
+      @out.puts "Answer the questions in the answers files, then run the same command again." if
+        outcomes.any? { _1.status == :waiting }
+      @out.puts "A request with nothing to set names no setting: `nltoyaml guide` shows what can be set." if
+        outcomes.any? { _1.status == :empty }
+      1
+    end
+
+    def unanswered(ui, request, path, answers)
+      # Questions about choices are asked once every sentence is read, after the report.
+      request.problems.select { @reported_ok&.include?(_1) }.each do |result|
+        ui.puts "?? #{result.sentence}"
+        result.problems.each { ui.puts "   needs an answer: #{_1}" }
+      end
+      message = "\n#{request.problems.size} sentence(s) still need an answer. Nothing saved."
+      if answers
+        answers.save
+        error("#{message}\nThe questions are in #{path}: answer them there, then run the same command again.")
+      else
+        error("#{message}\nAdd -a answers.yml to get the questions in a file, to answer later.")
+      end
     end
 
     def read_request(ui, schema, path, questions, answers)
@@ -100,6 +166,15 @@ module NLtoYAML
       0
     end
 
+    def guide(argv)
+      path, *extra = argv
+      return error(USAGE) unless path && extra.empty?
+
+      schema = load_schema(path, @err) or return 1
+      @out.print Guide.markdown(schema)
+      0
+    end
+
     def define(argv)
       yes = argv.delete("-y") || argv.delete("--yes")
       path, out, *extra = argv
@@ -143,9 +218,11 @@ module NLtoYAML
     end
 
     def report_ok(ui, result)
+      (@reported_ok ||= []) << result
       ui.puts "ok #{result.sentence}"
       result.settings.each do |key, value|
-        ui.puts "   #{key}: #{value}#{"   !! overrides earlier value" if result.overrides.include?(key)}"
+        shown = Array(value).join(", ")
+        ui.puts "   #{key}: #{shown}#{"   !! overrides earlier value" if result.overrides.include?(key)}"
       end
       result.kept.each { |key, value| ui.puts "   #{key}: kept #{value} from earlier" }
       result.ignored.each { ui.puts %(   ignored "#{_1}") }
@@ -154,23 +231,31 @@ module NLtoYAML
 
     def summary(ui, schema, request)
       ui.puts "\nHere is what I understood:"
-      request.config.each do |key, value|
-        ui.puts "  #{schema[key].describe(value)}"
+      request.values.each_pair do |key, value|
+        ui.puts "  #{schema[key].describe(value)}#{" (by default)" if request.defaulted.include?(key)}"
         ui.puts %(    !! you wrote "#{request.notes[key]}", read as plain #{value}) if request.notes[key]
+        if (because = request.implied[key])
+          ui.puts "    !! because of the #{schema[because].label}"
+        end
       end
       skipped = request.skipped.map { %("#{_1.sentence}") }
       ui.puts "  Skipped, nothing to set: #{skipped.join(", ")}" if skipped.any?
     end
 
     def describe(schema)
-      schema.settings.each do |s|
-        allowed = s.quoted? ? "any text in quotes" : s.choices.map { with_synonyms(s, _1) }.join(", ")
-        @out.puts "  #{s.key}: #{allowed}#{" (shades allowed)" if s.qualifiers}"
-        @out.puts "    named by: #{s.names.join(", ")}"
-      end
+      schema.settings.each { describe_setting(_1) }
       schema.shared_values.each do |value, a, b|
-        @out.puts %(  "#{value}" fits both #{a.phrase} and #{b.phrase}: you'll be asked when it's unclear)
+        @out.puts %(  "#{value}" fits both #{a.label} and #{b.label}: you'll be asked when it's unclear)
       end
+    end
+
+    def describe_setting(s)
+      allowed = s.quoted? ? "any text in quotes" : s.choices.map { with_synonyms(s, _1) }.join(", ")
+      @out.puts "  #{s.key}: #{allowed}#{" (shades allowed)" if s.qualifiers}#{" (any number of them)" if s.many?}"
+      @out.puts "    named by: #{s.names.join(", ")}"
+      @out.puts "    only when #{s.owner.first} is #{s.owner.last}" if s.only
+      s.never&.each { |key, values| @out.puts "    not when #{key} is #{values.join(" or ")}" }
+      @out.puts "    by default: #{Array(s.default).join(", ")}" unless s.default.nil?
     end
 
     def with_synonyms(setting, choice)

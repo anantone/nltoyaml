@@ -1,44 +1,312 @@
 # NLtoYAML
 
-Plain English settings in, YAML out. Asks when a sentence is unclear.
+Plain English settings in, YAML out.
+
+You describe your settings once, in plain English sentences. Then anyone can write what they want
+in a Markdown file, the way they would say it, and nltoyaml turns it into a YAML file. When a
+sentence is unclear, it asks instead of guessing. It runs on plain rules: no AI model, no network.
+
+It's made for one person, say an app's manager, who defines the settings and collects requests
+from many people: see [Collecting requests from several people](#collecting-requests-from-several-people).
 
 ## Install
 
-    gem build nltoyaml.gemspec
-    gem install ./nltoyaml-0.1.0.gem
+    gem install nltoyaml
 
-or `rake standalone` for a single `pkg/nltoyaml` file.
+Needs Ruby 3.3 or later.
 
-## Usage
+## Quick start
 
-    nltoyaml definitions.md request.md        # writes config.yml
-    nltoyaml settings.rb request.md -o -      # ready settings file, print YAML
-    nltoyaml check definitions.md
-    nltoyaml define definitions.md out.rb
+**1. Describe your settings** in a Markdown file, say `definitions.md`:
 
-Options: `-o FILE`, `-a answers.yml` (save/replay answers), `-y` (no final confirm), `-n` (never ask).
-
-Notes:
-
-- A `.rb` settings file is run as Ruby code. Only use ones you trust.
-- `-a` keeps only the answers used in the last run, so answers to deleted sentences go away.
-- With `-n`, a sentence that needs an answer is rejected and nothing is saved. A setting changed by
-  a later sentence isn't asked about: the later value wins, with a note.
-- Sentences aren't split after Dr., Mr., Mrs., Ms., St., Prof., Jr., Sr., vs., e.g. or i.e.
-
-## Definitions
+    # Website settings
 
     - The theme colour can be green, red or blue.
     - The theme colour is also called the color or the theme.
     - Shades like light green are read as the plain theme colour.
+    - The template engine can be ERB, Serbea or Liquid.
     - Embedded Ruby means ERB.
     - The title can be any text in quotes.
 
-See `examples/`.
+**2. Write what you want** in another Markdown file, say `request.md`:
 
-## Tests
+    I want a light green theme and embedded Ruby templates.
+    The title is "Leaf".
 
-    rake test
+**3. Run nltoyaml** with both files:
+
+    $ nltoyaml definitions.md request.md
+    ok I want a light green theme and embedded Ruby templates.
+       theme_colour: green
+       template_engine: ERB
+    ok The title is "Leaf".
+       title: Leaf
+
+    Here is what I understood:
+      The theme colour will be green.
+        !! you wrote "light green", read as plain green
+      The template engine will be ERB.
+      The title will be “Leaf”.
+    Is this correct? [y/N] y
+    Saved config.yml
+
+`config.yml` now holds:
+
+    ---
+    theme_colour: green
+    template_engine: ERB
+    title: Leaf
+
+To check how your definitions were understood before writing a request:
+
+    $ nltoyaml check definitions.md
+    Settings from definitions.md:
+      theme_colour: green, red, blue (shades allowed)
+        named by: theme colour, colour, color, theme
+      template_engine: ERB (or embedded ruby), Serbea, Liquid
+        named by: template engine, engine
+      title: any text in quotes
+        named by: title
+
+## When a sentence is unclear
+
+nltoyaml asks, with numbered choices. Type a number, or the choice itself:
+
+    $ nltoyaml definitions.md typo.md
+    ?? Use a gren theme with Liquid, not ERB.
+       I don't know "gren" as a theme colour. Which one did you mean?
+         1) green
+         2) another theme colour
+         3) leave it out
+       > 1
+    ok Use a gren theme with Liquid, not ERB.
+       theme_colour: green
+       template_engine: Liquid
+
+Other questions you may get: which setting a quoted text is for, which value you meant when a
+sentence gives two, and which value to keep when a later sentence changes an earlier one.
+
+To answer later, in a file, add `-n` (never ask) and `-a answers.yml`. Nothing is saved yet, and
+the questions are written to `answers.yml` with their choices:
+
+    The theme should be gren.:
+      # Choices:
+      #   1) green
+      #   2) another theme colour
+      #   3) leave it out
+      I don't know "gren" as a theme colour. Which one did you mean?:
+
+Write the answer after the colon (`green`, or its number `1`), then run the same command again.
+Answers that may lead to a follow-up question are fine: the next run asks it, in the same file.
+
+- Where a choice is "type it", you can write the text itself as the answer.
+- Answers stay in the file and are replayed on every run, so you're never asked twice. Only the
+  answers used in the last run are kept.
+- When a later sentence changes a setting, the later value wins with `-n`. The file records that
+  as an answer you can change (to `2` for the earlier value).
+- Without `-a`, `-n` just lists the questions and exits with status 1.
+
+## Collecting requests from several people
+
+**1. Write and check the definitions** as in the quick start.
+
+**2. Write a guide** for the people who'll write requests, and send it to them:
+
+    nltoyaml guide definitions.md > guide.md
+
+It lists each setting with its values and other names, plus an example request that nltoyaml
+has checked it can read. The start of the guide for the quick start's definitions:
+
+    # What you can ask for
+
+    Write what you want in plain sentences, in a text or Markdown file. Mention only what you
+    care about.
+
+    For example:
+
+        The theme colour is green.
+        The template engine is ERB.
+        The title is "My title".
+
+    ## Theme colour
+
+    - Choose from green, red or blue.
+    - Shades like "dark green" are fine: they're read as plain green.
+    - Other words for it: colour, color or theme.
+
+**3. Collect the requests** in a folder, one Markdown file per person: `requests/alice.md`,
+`requests/bob.md`. Keep only requests in it (the definitions file is skipped if it's there).
+
+**4. Read the whole folder:**
+
+    $ nltoyaml definitions.md requests
+    ok alice.md: saved requests/alice.yml
+    ?? bob.md: 3 question(s) waiting in requests/bob.answers.yml
+    -- carol.md: nothing to set
+
+    1 of 3 request(s) done.
+    Answer the questions in the answers files, then run the same command again.
+    A request with nothing to set names no setting: `nltoyaml guide` shows what can be set.
+
+Nobody is asked anything during the run. Each request that's clear gets its YAML next to it
+(`-o DIR` puts the YAML files in another folder). Each one with questions gets an answers file,
+like the one above.
+
+**5. Get the questions answered**: send `bob.answers.yml` to Bob, or answer it yourself. Then run
+the same command again. Finished requests are simply written again, and the command exits with
+status 0 once every request is done.
+
+## Writing definitions
+
+One setting per idea, one sentence per line. List items and plain paragraphs both work.
+
+| To say | Write |
+|---|---|
+| A setting and its values | The frequency can be daily, weekly or monthly. |
+| | The format is one of HTML or text. / The language is either English or French. |
+| A setting that takes any text | The title can be any text in quotes. |
+| Other names for a setting | The theme colour is also called the color or the theme. |
+| | Schedule and how often also mean the frequency. |
+| Other words for a value | Embedded Ruby means ERB. / Plain text stands for text. |
+| Read "light green" as plain green | Shades like light green are read as the plain theme colour. |
+| A setting that takes several values | The toppings can be any of cheese, ham or olives. |
+| A default value | By default, the frequency is weekly. / The format is HTML by default. |
+| | A tree's state can be with leaves (by default) or leafless. |
+| A setting of a setting | An animal's state is either living or dead. |
+| A setting of the thing itself | A tree's leaves can be green, orange or red. |
+| A rule between settings | A leafless tree does not have leaves. / A bare tree has no leaves. |
+| A setting that belongs to one choice | A dragon can have a forked tongue or a normal tongue. |
+| | A unicorn can have several powers: fire, water, earth or air. |
+| | A zebra's stripes can be "white on black" or "black on white". |
+
+The YAML key is the setting's name with spaces turned into underscores (`theme_colour`). A setting
+is also named by its last word (`colour`), unless another setting shares that word. Plurals name
+the same setting ("powers", "power"). The order of the sentences doesn't matter.
+
+In "By default, it is living.", "it" is the setting of the sentence before. A setting that already
+has values only gets more with "can also be": a second "can be" or "is either" is refused, to
+keep two different things apart (`check` says how to name the second one).
+
+When a possessive names something that's neither a setting nor a value ("A tree's leaves"), the
+settings are about that thing, and the setting is an ordinary one (`leaves`). Only one such thing
+is accepted, so that a typo like "A tre's leaves" doesn't go unnoticed.
+
+### Rules between settings
+
+"A leafless tree does not have leaves." (or "has no leaves", "cannot have leaves") keeps a setting
+out when another one has some value: no `leaves` for a leafless tree. Unlike a setting that
+belongs to a choice, the setting stays where it is in the YAML. With the definitions in
+`examples/tree/`:
+
+| Request | Result |
+|---|---|
+| A tree with red leaves. | `state: with leaves` (by default), `leaves: red` |
+| A leafless tree. | `state: leafless` |
+| A leafless tree with red leaves. | Question: "The state is leafless, which has no leaves. Which do you want?" 1) leafless, without the leaves 2) with leaves, red leaves |
+
+A default gives way to the rule: if the state were leafless by default, "Red leaves." would give
+`state: with leaves`, its only other value. A setting's name inside a value isn't counted as a
+mention: "a tree with leaves" is the state "with leaves", not leaves of no colour.
+
+### Settings that belong to one choice
+
+When a sentence is about a value of another setting, like "dragon", its setting only exists for
+that choice. Its name comes from the noun the choices share ("a forked tongue or a normal tongue"
+is a tongue), from a possessive ("a zebra's stripes"), or from the word before a colon ("several
+powers: …"). In the YAML it goes under the choice, and the YAML only has the branch chosen. With
+the definitions in `examples/animals/`, "I want a unicorn with fire and air powers." gives:
+
+    animal: unicorn
+    unicorn:
+      powers:
+      - fire
+      - air
+    state: living
+
+`state` comes from its default, and a dragon's tongue and a zebra's stripes aren't there. A
+request that gives only a setting of a choice makes that choice: "Something with a forked
+tongue." gives `animal: dragon`. One that gives a setting of another choice than the one made,
+like "A unicorn with a forked tongue.", gets a question: a unicorn without the tongue, or a
+dragon with it. Two choices can each have a setting with the same name, like a dragon's tongue
+and a zebra's tongue.
+
+## Writing requests
+
+Write normal sentences. nltoyaml looks for the settings and values you defined and ignores the
+rest, so "I'd like a weekly newsletter that goes out on Friday mornings." is fine.
+
+- Put text values in quotes: `The title is "Leaf".` Without quotes, nltoyaml offers its guess
+  and asks.
+- Say what you don't want: `Use Liquid, not ERB.` If that leaves a choice open, it asks.
+- If two sentences set the same setting, it asks which value to keep. A setting that takes several
+  values gathers them from every sentence instead, and "no fire power" takes one out.
+- Settings left out get their default, if they have one.
+- List items, paragraphs and several sentences per line all work. Headings and fenced code
+  blocks are skipped. Sentences aren't split after Dr., Mr., Mrs., Ms., St., Prof., Jr., Sr.,
+  vs., e.g. or i.e.
+
+## Commands and options
+
+    nltoyaml DEFINITIONS REQUEST.md [options]   turn a request into YAML
+    nltoyaml DEFINITIONS FOLDER [-o DIR]        turn every request in a folder into YAML, never asking
+    nltoyaml check DEFINITIONS                  show the settings the definitions give
+    nltoyaml guide DEFINITIONS                  print a guide for the people who write requests
+    nltoyaml define DEFINITIONS OUT.rb [-y]     write a ready settings file
+
+| Option | |
+|---|---|
+| `-o FILE` | Where to write the YAML. Default `config.yml`; `-o -` prints it instead. With a folder of requests, a folder for the YAML files. |
+| `-a FILE` | Save answers to questions in FILE and reuse them next time. With `-n`, open questions go there too. |
+| `-y` | Save without the final "Is this correct?" question. |
+| `-n` | Never ask: unclear sentences are rejected and nothing is saved. |
+| `-v`, `-h` | Show the version, or the help. |
+
+## Ready settings files
+
+`nltoyaml define definitions.md settings.rb` writes the definitions as a Ruby settings file, which
+you can edit by hand (for example to change how each setting is described with `say:`). Use it in
+place of the definitions:
+
+    nltoyaml settings.rb request.md
+
+A settings file is read, never run. Only plain values in `SETTINGS` and `FILLER` count: strings,
+lists, hashes, `words([...])` and constants holding those. Methods or script parts in the file
+are ignored, and anything computed is refused with the line that isn't plain.
+
+## Using it from Ruby
+
+To build your own way of asking, for example a web form, read a request and look at the open
+questions. Each one comes with its choices (`nil` when any text will do):
+
+    require "nltoyaml"
+
+    schema = NLtoYAML.load("definitions.md")
+    request = NLtoYAML::Request.new(schema).read(File.read("request.md"))
+    request.config          # the settings read so far, nested as in the YAML
+    request.values          # the same, flat, by key ("animal", "dragon.tongue")
+    request.problems.each do |result|
+      result.problems.each do |question|
+        puts "#{result.sentence}: #{question.prompt} #{question.choices.inspect}"
+      end
+    end
+
+To give the answers, pass an asker to `Request.new`: `NLtoYAML::NoAsker.new(answers:
+NLtoYAML::Answers.new("answers.yml"))` reads them from an answers file, or write your own, any
+object with `choose(sentence, prompt, choices)` (returning the index of the choice) and
+`text(sentence, prompt)`. The API docs (`yard`) have the details.
+
+## Examples
+
+`examples/` has a website, a newsletter, animals and a tree, each with definitions and a request,
+and `examples/website/tricky.md`, a request with sentences that lead to questions. The animals use
+settings that belong to one choice, a list and a default; the tree has a rule, and its request
+breaks it, to show the question.
+
+## Development
+
+    rake test         # run the tests
+    rake standalone   # build pkg/nltoyaml, a single file that only needs Ruby
+    yard              # build the API docs in doc/
 
 ## License
 
