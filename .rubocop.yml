@@ -1,0 +1,55 @@
+AllCops:
+  TargetRubyVersion: 3.1
+  NewCops: enable
+  SuggestExtensions: false
+  Exclude:
+    - pkg/**/*
+    - test/fixtures/**/*
+
+Style/StringLiterals:
+  EnforcedStyle: double_quotes
+
+Style/StringLiteralsInInterpolation:
+  EnforcedStyle: double_quotes
+
+Style/Documentation:
+  Enabled: false
+
+Style/FrozenStringLiteralComment:
+  Enabled: false
+
+Layout/LineLength:
+  Max: 120
+
+Naming/MethodParameterName:
+  AllowedNames: [a, b, h, m, q, s, i, at, ui]
+
+Style/EvalWithLocation:
+  Exclude:
+    - lib/nltoyaml/settings_file.rb
+
+Style/DocumentDynamicEvalDefinition:
+  Exclude:
+    - lib/nltoyaml/settings_file.rb
+
+Metrics:
+  Exclude:
+    - test/**/*
+
+Metrics/MethodLength:
+  Max: 20
+
+Metrics/AbcSize:
+  Max: 30
+
+Metrics/CyclomaticComplexity:
+  Max: 10
+
+Metrics/PerceivedComplexity:
+  Max: 10
+
+Metrics/ClassLength:
+  Max: 250
+
+Metrics/ParameterLists:
+  CountKeywordArgs: false
