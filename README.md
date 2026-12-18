@@ -6,8 +6,7 @@ You describe your settings once, in plain English sentences. Then anyone can wri
 in a Markdown file, the way they would say it, and nltoyaml turns it into a YAML file. When a
 sentence is unclear, it asks instead of guessing. It runs on plain rules: no AI model, no network.
 
-It's made for one person, say an app's manager, who defines the settings and collects requests
-from many people: see [Collecting requests from several people](#collecting-requests-from-several-people).
+You may define settings and collect requests from many people: see [Collecting requests from several people](#collecting-requests-from-several-people).
 
 ## Install
 
