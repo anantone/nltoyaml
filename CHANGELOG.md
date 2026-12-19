@@ -3,6 +3,8 @@
 ## Unreleased
 
 - `rake build` and `rake release` (Bundler's gem tasks).
+- `define` writes shorter settings files: `shades: true` instead of a `shaded(...)` pattern, and
+  FILLER only for words added to the built-in ones. Older files still load as before.
 - `Reader::Result` takes keyword arguments (`Result.new(sentence:, settings:, …)`); reading its fields
   is unchanged.
 

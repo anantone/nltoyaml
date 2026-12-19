@@ -46,9 +46,28 @@ class SettingsFileTest < Minitest::Test
       path = File.join(dir, "settings.rb")
       File.write(path, NLtoYAML::Writer.ruby(schema))
       again = NLtoYAML.load(path)
-      refute File.exist?(marker), "loading a written settings file ran a name as code"
       assert_equal schema["theme_colour"].names, again["theme_colour"].names
-      assert_includes again.filler, "x];`touch"
+      assert system(RbConfig.ruby, path), "the written settings file isn't valid Ruby"
+      refute File.exist?(marker), "a name in a written settings file ran as code"
+    end
+  end
+
+  def test_only_extra_filler_words_are_written
+    refute_includes NLtoYAML::Writer.ruby(website), "FILLER"
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "settings.rb")
+      File.write(path, <<~RUBY)
+        FILLER = ["um", "x]y"]
+        SETTINGS = { "size" => { names: words(%w[size]), values: words(%w[small large]), shades: true } }
+      RUBY
+      written = NLtoYAML::Writer.ruby(NLtoYAML.load(path))
+      assert_includes written, %(FILLER = ["um", "x]y"]\n)
+      assert_includes written, "shades: true,"
+      File.write(path, written)
+      again = NLtoYAML.load(path)
+      assert_includes again.filler, "x]y"
+      assert again["size"].qualifiers
+      assert system(RbConfig.ruby, path), "the written settings file isn't valid Ruby"
     end
   end
 
