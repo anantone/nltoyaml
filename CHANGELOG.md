@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `rake build` and `rake release` (Bundler's gem tasks).
+- `Reader::Result` takes keyword arguments (`Result.new(sentence:, settings:, …)`); reading its fields
+  is unchanged.
+
 ## 0.2.1
 
 - Fixed: an unknown value is looked for where values sit, after "be" or a colon. In "The colour

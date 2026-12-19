@@ -138,11 +138,19 @@ module NLtoYAML
       prompt = "The #{s.phrase} is only for #{value}, but the #{@schema[owner_key].label} is #{current}. " \
                "Which do you want?"
       options = ["#{current}, without the #{s.phrase}", "#{value}, #{given(s)}"]
-      case @asker.choose(result.sentence, prompt, options)
+      case ask(result, prompt, options)
       when 0 then @values.delete(s.key)
       when 1 then @values[owner_key] = value
-      else result.problems << Reader::Question.new(prompt, options)
       end
+    end
+
+    # Asks about a value a sentence set. With no answer, the question goes on that sentence.
+    #
+    # @return [Integer, nil] the index of the option picked
+    def ask(result, prompt, options)
+      index = @asker.choose(result.sentence, prompt, options)
+      result.problems << Reader::Question.new(prompt, options) if index.nil?
+      index
     end
 
     # The value given, with the setting's name: "red leaves", "fire and air powers".
@@ -195,9 +203,9 @@ module NLtoYAML
       result = @set_by[s.key] || @set_by[owner_key]
       prompt = "The #{@schema[owner_key].label} is #{current}, which has no #{s.label}. Which do you want?"
       options = ["#{current}, without the #{s.label}"] + others.map { "#{_1}, #{given(s)}" }
-      index = @asker.choose(result.sentence, prompt, options)
-      if index.nil? then result.problems << Reader::Question.new(prompt, options)
-      elsif index.zero? then @values.delete(s.key)
+      case (index = ask(result, prompt, options))
+      when nil then nil
+      when 0 then @values.delete(s.key)
       else @values[owner_key] = others[index - 1]
       end
     end

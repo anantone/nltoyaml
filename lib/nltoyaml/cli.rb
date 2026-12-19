@@ -63,7 +63,7 @@ module NLtoYAML
       answers = options.answers && Answers.new(options.answers)
       request = read_request(ui, schema, request_path, options.questions, answers)
       return unanswered(ui, request, options.answers, answers) if request.problems.any?
-      return error("\nNo settings found.") if request.config.empty?
+      return error("\nNo settings found.") if request.values.empty?
 
       finish(ui, schema, request, options, answers)
     end
@@ -189,10 +189,10 @@ module NLtoYAML
     end
 
     def load_schema(path, ui)
-      raise Error, "No such file: #{path}" unless path && File.file?(path)
+      text = read_file(path)
       return SettingsFile.load(path) if File.extname(path) == ".rb"
 
-      definitions = Definitions.new(read_file(path))
+      definitions = Definitions.new(text)
       definitions.problems.each { ui.puts "?? #{_1.sentence}", "   #{_1.message}" }
       return definitions.schema if definitions.problems.empty?
 
@@ -201,7 +201,7 @@ module NLtoYAML
     end
 
     def read_file(path)
-      raise Error, "No such file: #{path}" unless File.file?(path)
+      raise Error, "No such file: #{path}" unless path && File.file?(path)
 
       File.read(path, encoding: "UTF-8")
     end

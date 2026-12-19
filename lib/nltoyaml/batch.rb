@@ -47,7 +47,7 @@ module NLtoYAML
       request = Request.new(@schema, NoAsker.new(answers:)).read(File.read(path, encoding: "UTF-8"))
       answers.save
       return Outcome.new(path, :waiting, answers_file, answers.open_count) if request.problems.any?
-      return Outcome.new(path, :empty, nil, 0) if request.config.empty?
+      return Outcome.new(path, :empty, nil, 0) if request.values.empty?
 
       yaml = File.join(@output, "#{name}.yml")
       File.write(yaml, request.config.to_yaml)

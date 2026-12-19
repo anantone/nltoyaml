@@ -11,7 +11,7 @@ module NLtoYAML
     end
     # What one sentence set, and the questions it left without an answer (problems, a list of {Question}).
     Result = Struct.new(:sentence, :settings, :notes, :problems, :ignored, :skipped, :overrides, :kept,
-                        :removed) do
+                        :removed, keyword_init: true) do
       def ok? = problems.empty?
     end
 
@@ -43,6 +43,7 @@ module NLtoYAML
       @found = {}
       @excluded = {}
       read_quotes
+      @hits = @schema.settings.reject(&:quoted?).flat_map { |s| s.find(@plain).map { [s, _1] } }
       @said = unshadowed(@schema.mentions(@plain))
       @named = @said.flat_map(&:settings).uniq
       @negated = negations
@@ -69,7 +70,7 @@ module NLtoYAML
     # Names inside a value of another setting aren't mentions: in "a tree with leaves", "with
     # leaves" is a state, and doesn't name the leaves.
     def unshadowed(mentions)
-      spans = @schema.settings.reject(&:quoted?).flat_map { |s| s.find(@plain).map { _1.at..._1.stop } }
+      spans = @hits.map { |_, hit| hit.at...hit.stop }
       mentions.reject do |m|
         spans.any? { |span| span.begin <= m.at && m.stop <= span.end && (span.begin...span.end) != (m.at...m.stop) }
       end
@@ -84,10 +85,7 @@ module NLtoYAML
 
     def negated?(at) = @negated.any? { _1.cover?(at) }
 
-    def take_values
-      hits = @schema.settings.reject(&:quoted?).flat_map { |s| s.find(@plain).map { [s, _1] } }
-      hits.group_by { |_, hit| hit.at }.each_value { take_group(_1) }
-    end
+    def take_values = @hits.group_by { |_, hit| hit.at }.each_value { take_group(_1) }
 
     def take_group(group)
       hit = group.first[1]
@@ -366,7 +364,8 @@ module NLtoYAML
       notes = found.filter_map { |s| (shade = @found[s].find(&:qualified)) && [s.key, shade.phrase] }.to_h
       removed = @excluded.select { |s, _| s.many? }.to_h { |s, gone| [s.key, gone.uniq] }
       skipped = values.empty? && [@problems, @ignored, @named, @excluded].all?(&:empty?)
-      Result.new(@sentence, values, notes, @problems, @ignored, skipped, [], {}, removed)
+      Result.new(sentence: @sentence, settings: values, notes:, problems: @problems, ignored: @ignored, skipped:,
+                 overrides: [], kept: {}, removed:)
     end
   end
 end

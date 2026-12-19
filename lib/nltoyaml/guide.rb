@@ -53,7 +53,9 @@ module NLtoYAML
         picked[s.key] = sample(s)
         sentence(s, picked[s.key])
       end
-      sentences.select { reads?(schema, _1, sentences) }
+      return [] unless reads?(schema, sentences)
+
+      sentences.select { reads?(schema, [_1]) }
     end
 
     def self.sample(s)
@@ -68,9 +70,7 @@ module NLtoYAML
       "The #{s.label} #{verb} #{shown}."
     end
 
-    def self.reads?(schema, sentence, all)
-      Request.new(schema).read(all.join("\n")).problems.empty? && Request.new(schema).read(sentence).problems.empty?
-    end
+    def self.reads?(schema, sentences) = Request.new(schema).read(sentences.join("\n")).problems.empty?
 
     def self.sample_text(s) = "My #{s.phrase}"
 

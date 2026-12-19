@@ -306,6 +306,11 @@ breaks it, to show the question.
     rake test         # run the tests
     rake standalone   # build pkg/nltoyaml, a single file that only needs Ruby
     yard              # build the API docs in doc/
+    rake build        # build pkg/nltoyaml-VERSION.gem
+    rake release      # tag vVERSION, push the commits and the tag, push the gem to RubyGems
+
+To release: bump `lib/nltoyaml/version.rb`, add the version to `CHANGELOG.md`, commit, then
+`rake release`. It refuses to run with uncommitted changes, and skips the tag if it exists.
 
 ## License
 
