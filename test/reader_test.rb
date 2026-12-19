@@ -115,6 +115,24 @@ class ReaderTest < Minitest::Test
                  asked: [%("white" is for which setting?)]
   end
 
+  def test_the_unknown_word_is_where_the_value_sits
+    {
+      "The colour of the theme should be like grass." => "grass",
+      "The colour of the theme should be teal." => "teal",
+      "The theme colour of the site should be teal." => "teal",
+      "I would like the theme to be teal." => "teal",
+      "The theme must be teal." => "teal",
+      "Theme colour: teal." => "teal",
+      "Could we go with a greenish theme?" => "greenish"
+    }.each do |sentence, word|
+      _, prompts = read(website, sentence)
+      assert_equal %(I don't know "#{word}" as a theme colour. Which one did you mean?), prompts.first, sentence
+    end
+    result, prompts = read(website, "The colour of the theme should be gren.", 1)
+    assert_equal({ "theme_colour" => "green" }, result.settings)
+    assert_equal [%(I don't know "gren" as a theme colour. Which one did you mean?)], prompts
+  end
+
   def test_unanswered_questions_become_problems
     result, = read(website, "The theme is green or blue.")
     refute result.ok?

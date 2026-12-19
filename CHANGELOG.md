@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1
+
+- Fixed: an unknown value is looked for where values sit, after "be" or a colon. In "The colour
+  of the theme should be gren", the question was about "theme"; now it's about "gren", and green
+  is offered first.
+- `nltoyaml -h` uses the README's words: DEFINITIONS, not SCHEMA.
+- The Gemfile has the tools for working on the gem: YARD (with kramdown), RuboCop.
+
 ## 0.2.0
 
 - For collecting requests from several people:

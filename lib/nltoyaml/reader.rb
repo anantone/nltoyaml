@@ -19,7 +19,10 @@ module NLtoYAML
                               |reads?|says?)\b)\s*/ix
     CLAUSE_END = /[,;:]|\bbut\b|\b(?:and|or|so|then)\s+(?=(?:i|we|you|it|they|use|make|set|want|like|prefer
                                                           |choose|pick|go|keep|change|switch|try|need|please)\b)/ix
-    private_constant :Quote, :Pick, :COPULA, :CLAUSE_END
+    # Where a value usually sits: after "is", "be" (as in "should be") or a colon, up to the end of the clause.
+    VALUE_SPOT = /(?:\b(?:is|are|be|was|were)\b|:)\s*([^,;.!?]*)/i
+    VERBS = %w[should would could must will shall can may might].freeze
+    private_constant :Quote, :Pick, :COPULA, :CLAUSE_END, :VALUE_SPOT, :VERBS
 
     # @param schema [Schema]
     # @param asker [NoAsker] answers the questions an unclear sentence raises
@@ -315,12 +318,24 @@ module NLtoYAML
       guess unless guess.empty?
     end
 
+    # The word meant as a value that isn't one: first where values sit, after a "be" verb or a
+    # colon ("The colour of the theme should be teal"), else next to the setting's name.
     def unknown_word(s)
       mention = @said.find { _1.settings.include?(s) } or return
+      spot = @plain[mention.stop..][VALUE_SPOT, 1]
+      found = spot&.scan(/[[:alnum:]'’-]+/)&.find { value_word?(_1) }
+      return found if found
+
       before = @plain[0...mention.at].scan(/[[:alnum:]'’-]+/).reverse.find { !ARTICLES.include?(_1.downcase) }
       words = words_after(s).to_s.split
       words << before if before && !FILLER.include?(before.downcase)
-      words.find { !FILLER.include?(_1.downcase) && !_1.match?(NEGATION) }
+      words.find { value_word?(_1) }
+    end
+
+    # Not a filler word, a negation, a verb like "should", or the name of a setting.
+    def value_word?(word)
+      !FILLER.include?(word.downcase) && !word.match?(NEGATION) && !VERBS.include?(word.downcase) &&
+        @schema.mentions(word).empty?
     end
 
     def ask(prompt, options)
