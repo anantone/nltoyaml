@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Reading requests: a quote left over after the text settings named have theirs goes to a text
+  setting named by a word of its name, without a question: in `The sender name is "Le Petit
+  Journal" and every subject should start with "[LPJ]".`, "subject" names the subject prefix.
+- Reading requests: a name in the same clause as a quote or a value is nearer than one across a
+  comma, a semicolon, "and", "but", "or", "so" or "then", however many words away: `Subjects
+  start with "[LPJ]" and the sender name is "Le Petit Journal".` no longer asks.
+
 ## 0.4.0
 
 - Reading requests:

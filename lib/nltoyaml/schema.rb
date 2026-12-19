@@ -46,6 +46,17 @@ module NLtoYAML
       end
     end
 
+    # @private
+    # Mentions of the candidates by a word of their names that no other setting's names have, and
+    # that isn't filler or a name of its own: "subject" for the subject prefix, but not "prefix".
+    # Words in the places taken (a list of ranges) don't count.
+    def partial_mentions(text, candidates, taken)
+      candidates.filter_map do |s|
+        m = own_words(s).lazy.filter_map { word_at(text, _1, taken) }.first
+        Mention.new(m.begin(0), m.end(0), [s]) if m
+      end
+    end
+
     # Values that two settings both accept, which may need a question.
     #
     # @return [Array<Array(String, Setting, Setting)>]
@@ -56,6 +67,19 @@ module NLtoYAML
     end
 
     private
+
+    def own_words(setting)
+      words = ->(s) { s.names.flat_map { NLtoYAML.fold(_1).split } }
+      others = (settings - [setting]).flat_map(&words)
+      (words.call(setting).uniq - others).reject { filler.include?(_1) || mentions(_1).any? }
+    end
+
+    # Where the word, or its singular or plural, is in the text outside the places taken.
+    def word_at(text, word, taken)
+      forms = NLtoYAML.alternatives([word, NLtoYAML.singular(word), NLtoYAML.plural(word)].uniq)
+      text.to_enum(:scan, /(?<![\w-])(?:#{forms})(?![\w-])/i).map { Regexp.last_match }
+          .find { |m| taken.none? { _1.cover?(m.begin(0)) } }
+    end
 
     def check(s)
       under = s.path[0..-2].each_index.map { s.path[0.._1].join(".") }.find { self[_1] }

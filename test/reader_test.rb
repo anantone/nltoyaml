@@ -103,9 +103,30 @@ class ReaderTest < Minitest::Test
   end
 
   def test_quote_for_a_setting_that_was_not_named
-    assert_reads newsletter, 'The sender name is "Le Petit Journal" and every subject should start with "[LPJ]".',
+    assert_reads newsletter, 'The sender name is "Le Petit Journal" and every issue starts with "[LPJ]".',
                  { "sender_name" => "Le Petit Journal", "subject_prefix" => "[LPJ]" }, 1, "subject prefix",
                  asked: ["Which sender name did you mean?", %(What is "[LPJ]"?)]
+  end
+
+  def test_a_word_of_a_name_names_a_text_setting_for_a_quote_left_over
+    both = { "sender_name" => "Le Petit Journal", "subject_prefix" => "[LPJ]" }
+    assert_reads newsletter, 'The sender name is "Le Petit Journal" and every subject should start with "[LPJ]".',
+                 both, asked: []
+    assert_reads newsletter, 'The sender is "Le Petit Journal", the subject "[LPJ]".', both, asked: []
+    assert_reads newsletter, 'The subject is "[LPJ]".', { "subject_prefix" => "[LPJ]" }, asked: []
+  end
+
+  def test_a_name_in_the_same_clause_is_nearer_than_one_across
+    both = { "sender_name" => "Le Petit Journal", "subject_prefix" => "[LPJ]" }
+    assert_reads newsletter, 'Subjects start with "[LPJ]" and the sender name is "Le Petit Journal".', both, asked: []
+    assert_reads newsletter, 'The prefix for every subject we send is "[LPJ]" and the sender name is "LPJ".',
+                 { "sender_name" => "LPJ", "subject_prefix" => "[LPJ]" }, asked: []
+  end
+
+  def test_a_word_of_a_name_is_not_needed_when_the_quotes_are_placed
+    assert_reads newsletter, 'The sender name is "A" for every subject.', { "sender_name" => "A" }, asked: []
+    assert_reads newsletter, 'The subject prefix is "[LPJ]" and the subject is short.',
+                 { "subject_prefix" => "[LPJ]" }, asked: []
   end
 
   def test_shared_values_go_to_the_nearest_setting_or_ask

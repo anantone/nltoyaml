@@ -6,7 +6,7 @@ class CLITest < Minitest::Test
   def test_asks_then_saves
     Dir.mktmpdir do |dir|
       saved = File.join(dir, "config.yml")
-      status, out, = run_cli(example("newsletter/definitions.md"), example("newsletter/request.md"), "-o", saved,
+      status, out, = run_cli(example("newsletter/definitions.md"), unclear_request(dir), "-o", saved,
                              input: "1\nsubject prefix\ny\n")
       assert_equal 0, status
       assert_includes out, "Which sender name did you mean?"
@@ -20,7 +20,7 @@ class CLITest < Minitest::Test
     Dir.mktmpdir do |dir|
       saved = File.join(dir, "config.yml")
       answers = File.join(dir, "answers.yml")
-      args = [example("newsletter/definitions.md"), example("newsletter/request.md"), "-o", saved, "--answers", answers]
+      args = [example("newsletter/definitions.md"), unclear_request(dir), "-o", saved, "--answers", answers]
       assert_equal 0, run_cli(*args, input: "1\nsubject prefix\ny\n").first
       first = File.read(saved)
       assert_includes File.read(answers), "Which sender name did you mean?"
@@ -38,8 +38,7 @@ class CLITest < Minitest::Test
   def test_no_questions_saves_nothing
     Dir.mktmpdir do |dir|
       saved = File.join(dir, "config.yml")
-      status, out, err = run_cli("-n", example("newsletter/definitions.md"), example("newsletter/request.md"), "-o",
-                                 saved)
+      status, out, err = run_cli("-n", example("newsletter/definitions.md"), unclear_request(dir), "-o", saved)
       assert_equal 1, status
       assert_includes out, "needs an answer: Which sender name did you mean?"
       assert_includes err, "1 sentence(s) still need an answer. Nothing saved."
@@ -218,5 +217,15 @@ class CLITest < Minitest::Test
       status, _, err = run_cli(example("website/definitions.md"), example("website/request.md"), "-n", "-y", "-o", out)
       assert_equal [1, "No such file or directory - #{out}\n"], [status, err]
     end
+  end
+
+  private
+
+  # The newsletter example, with a quote that no setting is named for: "issue" isn't the subject prefix.
+  def unclear_request(dir)
+    path = File.join(dir, "request.md")
+    request = File.read(example("newsletter/request.md"))
+    File.write(path, request.sub("every subject should start", "every issue starts"))
+    path
   end
 end

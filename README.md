@@ -252,7 +252,9 @@ Write normal sentences. nltoyaml looks for the settings and values you defined a
 rest, so "I'd like a weekly newsletter that goes out on Friday mornings." is fine.
 
 - Put text values in quotes: `The title is "Leaf".` Without quotes, nltoyaml offers its guess
-  and asks.
+  and asks. With more quotes than text settings named, a word of another one's name is enough:
+  in `The sender name is "Le Petit Journal" and every subject starts with "[LPJ]".`, "subject"
+  names the subject prefix.
 - Say what you don't want, before or after it: `Use Liquid, not ERB.`, `Anything but red.`,
   `Red isn't right.` If that leaves a choice open, it asks. A value that's a word like "none" or
   "no" is read as the value: `The border should be none.`

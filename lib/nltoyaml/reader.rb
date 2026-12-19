@@ -153,7 +153,20 @@ module NLtoYAML
       negated.each do |q|
         @schema.settings.select { _1.whole?(q.text) }.each { |s| s.find(q.text).each { exclude(s, _1.value) } }
       end
-      share(quotes, @said.flat_map { _1.settings.select(&:quoted?) }.uniq) if quotes.any?
+      return if quotes.empty?
+
+      named = @said.flat_map { _1.settings.select(&:quoted?) }.uniq
+      share(quotes, quotes.size > named.size ? partly_named(named) : named)
+    end
+
+    # A quote left over may be for a text setting named by a word of its name: in `every subject
+    # should start with "[LPJ]"`, "subject" is the subject prefix. The settings come back in the
+    # order they're named, like the quotes.
+    def partly_named(named)
+      taken = (@said + @hits.map(&:last)).map { _1.at..._1.stop }
+      partial = @schema.partial_mentions(@plain, @schema.quoted - named - @found.keys, taken)
+      @said = (@said + partial).sort_by(&:at)
+      (named + partial.flat_map(&:settings)).sort_by { |s| @said.index { _1.settings.include?(s) } }
     end
 
     def share(quotes, named)
@@ -310,20 +323,25 @@ module NLtoYAML
 
     def nearest(pool, range)
       scored = @said.flat_map do |m|
-        (m.settings & pool).map { [gap(m, range), m.at < range.begin ? 0 : 1, _1] }
+        (m.settings & pool).map { [apart?(m, range) ? 1 : 0, gap(m, range), m.at < range.begin ? 0 : 1, _1] }
       end
       return if scored.empty?
 
-      best = scored.map { _1.take(2) }.min
-      winners = scored.select { _1.take(2) == best }.map(&:last).uniq
+      best = scored.map { _1.take(3) }.min
+      winners = scored.select { _1.take(3) == best }.map(&:last).uniq
       winners.first if winners.size == 1
     end
 
     # How far a name is from a value or a quote: the words and the commas between them, but for
     # those that link the two, so that "the title is" is nearer than ", the title".
-    def gap(mention, range)
-      between = mention.at < range.begin ? @plain[mention.stop...range.begin] : @plain[range.end...mention.at]
-      between.to_s.scan(/#{WORD}|[,;]/).count { !LINKS.include?(_1.downcase) }
+    def gap(mention, range) = between(mention, range).scan(/#{WORD}|[,;]/).count { !LINKS.include?(_1.downcase) }
+
+    # Whether a clause ends between a name and a value or a quote. A name in the same clause is
+    # nearer, however many words away: in `Subjects start with "[LPJ]" and the sender name is…`.
+    def apart?(mention, range) = between(mention, range).match?(/[,;]|\b(?:and|but|or|so|then)\b/i)
+
+    def between(mention, range)
+      (mention.at < range.begin ? @plain[mention.stop...range.begin] : @plain[range.end...mention.at]).to_s
     end
 
     def all_of(pool)
