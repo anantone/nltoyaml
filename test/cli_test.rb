@@ -94,4 +94,129 @@ class CLITest < Minitest::Test
     assert_equal 1, status
     assert_includes err, "No such file: nowhere.md"
   end
+
+  def test_help_and_version
+    assert_equal [0, "#{NLtoYAML::VERSION}\n"], run_cli("-v").first(2)
+    assert_includes run_cli("--help")[1], "--no-questions"
+    %w[check define guide].each do |command|
+      status, out, = run_cli(command, "-h")
+      assert_equal 0, status
+      assert_includes out, "nltoyaml guide DEFINITIONS"
+      status, _, err = run_cli(command)
+      assert_equal 1, status
+      assert_includes err, "Usage:"
+    end
+    assert_includes run_cli[2], "Usage:"
+    assert_includes run_cli(example("website/definitions.md"), example("website/request.md"), "--nope")[2],
+                    "invalid option: --nope"
+  end
+
+  def test_a_file_to_read_is_never_written_over
+    Dir.mktmpdir do |dir|
+      request = File.join(dir, "request.md")
+      FileUtils.cp(example("website/request.md"), request)
+      twice = File.join(dir, "twice.yml")
+      [["-o", request], ["-a", request], ["-o", twice, "-a", twice]].each do |options|
+        status, _, err = run_cli(example("website/definitions.md"), request, "-n", "-y", *options)
+        assert_equal 1, status
+        assert_includes err, "would be overwritten: it's named twice in this command."
+      end
+      assert_equal File.read(example("website/request.md")), File.read(request)
+      refute File.exist?(twice)
+
+      link = File.join(dir, "link.yml")
+      File.symlink(request, link)
+      assert_equal 1, run_cli(example("website/definitions.md"), request, "-n", "-y", "-o", link).first
+      assert_equal File.read(example("website/request.md")), File.read(request)
+    end
+  end
+
+  def test_define_never_writes_over_the_file_it_reads
+    Dir.mktmpdir do |dir|
+      settings = File.join(dir, "settings.rb")
+      assert_equal 0, run_cli("define", example("website/definitions.md"), settings).first
+      written = "# Mine.\n#{File.read(settings)}"
+      File.write(settings, written)
+      status, _, err = run_cli("define", settings, File.join(dir, ".", "settings.rb"), "-y")
+      assert_equal 1, status
+      assert_includes err, "would be overwritten: it's named twice in this command."
+      assert_equal written, File.read(settings)
+    end
+  end
+
+  def test_files_from_other_editors
+    Dir.mktmpdir do |dir|
+      definitions = File.join(dir, "definitions.md")
+      File.binwrite(definitions, "\xEF\xBB\xBF#{File.binread(example("website/definitions.md")).gsub("\n", "\r\n")}")
+      request = File.join(dir, "request.md")
+      File.binwrite(request, "\uFEFF#{File.read(example("website/request.md"))}".encode("UTF-16LE"))
+      status, out, err = run_cli(definitions, request, "-n", "-y", "-o", "-")
+      assert_equal [0, "---\ntheme_colour: green\ntemplate_engine: ERB\ntitle: Not on my watch\n"], [status, out]
+      assert_includes err, "ok I want a website"
+
+      File.binwrite(request, "A gr\xE8en theme.\n")
+      status, _, err = run_cli(definitions, request)
+      assert_equal [1, "#{request} isn't UTF-8 text: save it as UTF-8\n"], [status, err]
+    end
+  end
+
+  def test_typing_a_text_and_stopping_with_ctrl_c
+    Dir.mktmpdir do |dir|
+      request = File.join(dir, "request.md")
+      File.write(request, "The title is Hello World.\n")
+      answers = File.join(dir, "answers.yml")
+      args = [example("website/definitions.md"), request, "-y", "-a", answers, "-o", File.join(dir, "out.yml")]
+      status, out, = run_cli(*args, input: "nope\ntype it\nMy site\n")
+      assert_equal 0, status
+      assert_includes out, "   Type a number from 1 to 3.\n"
+      assert_includes out, "   Type the title: My site\n"
+      assert_equal({ "title" => "My site" }, YAML.safe_load_file(File.join(dir, "out.yml")))
+      assert_includes run_cli(*args)[1], "   Type the title: My site (saved answer)\n"
+
+      input = Object.new
+      def input.gets = raise(Interrupt)
+      status = NLtoYAML::CLI.new(input:, out: StringIO.new, err: err = StringIO.new).run(args.first(2))
+      assert_equal [130, "\nCancelled.\n"], [status, err.string]
+    end
+  end
+
+  def test_what_was_skipped_implied_or_shared_is_said
+    Dir.mktmpdir do |dir|
+      request = File.join(dir, "request.md")
+      File.write(request, "Hello there. Something with a forked tongue.\n")
+      _, out, = run_cli(example("animals/definitions.md"), request, "-n", "-y", "-o", File.join(dir, "out.yml"))
+      assert_includes out, "-- Hello there.\n   nothing to set, skipped\n"
+      assert_includes out, "  The animal will be dragon.\n    !! because of the dragon's tongue\n"
+      assert_includes out, "  The state will be living. (by default)\n"
+      assert_includes out, %(  Skipped, nothing to set: "Hello there."\n)
+
+      definitions = File.join(dir, "definitions.md")
+      File.write(definitions, <<~MD)
+        - The background colour can be white or black.
+        - The text colour can be white or navy.
+      MD
+      assert_includes run_cli("check", definitions)[1],
+                      %(  "white" fits both background colour and text colour: you'll be asked when it's unclear\n)
+    end
+  end
+
+  def test_check_says_which_choice_a_setting_belongs_to
+    Dir.mktmpdir do |dir|
+      definitions = File.join(dir, "definitions.md")
+      File.write(definitions, <<~MD)
+        - The toppings can be any of cheese, ham or olives.
+        - Ham can have a light smoke or a strong smoke.
+      MD
+      assert_includes run_cli("check", definitions)[1], "    only when toppings includes ham\n"
+    end
+    assert_includes run_cli("check", example("animals/definitions.md"))[1], "    only when animal is dragon\n"
+  end
+
+  def test_a_file_that_cannot_be_written_is_reported
+    Dir.mktmpdir do |dir|
+      out = File.join(dir, "nowhere", "out.yml")
+      status, _, err = run_cli(example("website/definitions.md"), example("website/request.md"), "-n", "-y", "-o", out)
+      assert_equal [1, "No such file or directory - #{out}\n"], [status, err]
+    end
+  end
 end

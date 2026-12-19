@@ -34,14 +34,15 @@ class NestingTest < Minitest::Test
     MD
     assert_equal([
                    [%(Zebras can be "white with black stripes" or "black with white stripes".),
-                    %(say what these are, like "A zebra's … can be …")],
+                    %("zebra" is a value of animal: say what these are, like "A zebra's … can be …")],
                    ["An animal is either living or dead.",
                     %(animal already has values (dragon, unicorn or zebra). To add to them, say "can also be". ) +
                       %(For another setting, give it a name, like "The animal's size can be …".)],
                    ["By default, it is living.", %("living" isn't one of the animal's values)],
                    ["A phoenix's tail can be long or short.",
                     %(don't know what "phoenix" is: the settings are about a griffin)],
-                   ["A dragon can have wings or claws.", %(say what these are, like "A dragon's … can be …")]
+                   ["A dragon can have wings or claws.",
+                    %("dragon" is a value of animal: say what these are, like "A dragon's … can be …")]
                  ], definitions.problems.map { [_1.sentence, _1.message] })
   end
 
@@ -61,6 +62,24 @@ class NestingTest < Minitest::Test
     problems = NLtoYAML::Definitions.new("#{text}- The tongue is long by default.\n").problems
     message = %(dragon's tongue and zebra's tongue are both called "tongue": say which, like "The dragon's tongue …")
     assert_equal [message], problems.map(&:message)
+  end
+
+  def test_a_default_can_be_marked_after_any_value
+    schema = NLtoYAML::Definitions.new(<<~MD).schema
+      - A dragon can have a forked tongue (by default) or a normal tongue.
+      - An animal can be a dragon (by default) or a zebra.
+      - A zebra's stripes can be "white on black" (by default) or "black on white".
+      - The sizes can be any of small (by default), medium (by default) or large.
+    MD
+    assert_equal %w[dragon.tongue animal zebra.stripes sizes], schema.settings.map(&:key)
+    assert_equal ["forked", "dragon", "white on black", %w[small medium]], schema.settings.map(&:default)
+
+    r = NLtoYAML::Request.new(schema).read("Large size.")
+    assert_equal({ "dragon" => { "tongue" => "forked" }, "animal" => "dragon", "sizes" => ["large"] }, r.config)
+    assert_equal %w[animal dragon.tongue], r.defaulted
+    r = NLtoYAML::Request.new(schema).read("A zebra.")
+    assert_equal({ "animal" => "zebra", "zebra" => { "stripes" => "white on black" }, "sizes" => %w[small medium] },
+                 r.config)
   end
 
   def test_requests_give_nested_yaml
@@ -89,6 +108,36 @@ class NestingTest < Minitest::Test
     r = request("I want a unicorn.\nIt has a forked tongue.")
     questions = r.problems.flat_map(&:problems).map { [_1.prompt, _1.choices] }
     assert_equal [[prompt, ["unicorn, without the tongue", "dragon, forked tongue"]]], questions
+  end
+
+  def test_answers_that_change_the_choice_leave_one_branch
+    r = request("Something with a forked tongue and white on black stripes.", 2, 2)
+    assert_equal({ "animal" => "zebra", "zebra" => { "stripes" => "white on black" }, "state" => "living" }, r.config)
+    assert_empty r.implied
+  end
+
+  def test_choices_within_choices_in_a_settings_file
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "chain.rb")
+      File.write(path, <<~RUBY)
+        SETTINGS = {
+          "animal" => { names: words(%w[animal]), values: words(%w[dragon zebra]) },
+          "dragon.wings" => { names: words(%w[wings]), values: words(%w[feathered leathery]),
+                              only: {"animal" => "dragon"} },
+          "dragon.feathered.colour" => { names: words(%w[colour]), values: words(%w[red gold]),
+                                         only: {"dragon.wings" => "feathered"} }
+        }
+      RUBY
+      schema = NLtoYAML.load(path)
+      r = NLtoYAML::Request.new(schema).read("A gold colour.")
+      wings = { "wings" => "feathered", "feathered" => { "colour" => "gold" } }
+      assert_equal({ "animal" => "dragon", "dragon" => wings }, r.config)
+      r = NLtoYAML::Request.new(schema).read("A zebra with a gold colour.")
+      assert_equal ["The wings are only for dragon, but the animal is zebra. Which do you want?"],
+                   r.problems.flat_map(&:problems).map(&:prompt)
+      r = NLtoYAML::Request.new(schema, ScriptedAsker.new([1])).read("A zebra with a gold colour.")
+      assert_equal({ "animal" => "zebra" }, r.config)
+    end
   end
 
   def test_lists_gather_across_sentences
@@ -131,7 +180,7 @@ class NestingTest < Minitest::Test
       path = File.join(dir, "bad.rb")
       {
         %(only: {"pet" => "dragon"}) => "there's no setting pet",
-        %(only: {"animal" => "griffin"}) => "griffin isn't a animal",
+        %(only: {"animal" => "griffin"}) => "griffin isn't a value of animal",
         %(default: "blue") => "the default blue isn't one of its values"
       }.each do |option, message|
         File.write(path, <<~RUBY)
@@ -143,6 +192,15 @@ class NestingTest < Minitest::Test
         error = assert_raises(NLtoYAML::Error) { NLtoYAML.load(path) }
         assert_includes error.message, message
       end
+      File.write(path, <<~RUBY)
+        SETTINGS = {
+          "mode" => { names: words(%w[mode]), values: words(%w[colour mono]) },
+          "colour" => { names: words(%w[colour]), values: words(%w[red blue]) },
+          "colour.depth" => { names: words(%w[depth]), values: words(%w[deep flat]), only: {"mode" => "colour"} }
+        }
+      RUBY
+      error = assert_raises(NLtoYAML::Error) { NLtoYAML.load(path) }
+      assert_equal "colour.depth: colour is a setting, so nothing can go under it", error.message
     end
   end
 
@@ -167,5 +225,20 @@ class NestingTest < Minitest::Test
     assert_includes guide, "- If you don't say: living.\n"
     example = guide[/For example:\n\n((?:    .*\n)+)/, 1].gsub(/^    /, "")
     assert_equal "The animal is dragon.\nThe dragon's tongue is forked.\nThe state is living.\n", example
+  end
+
+  def test_a_setting_can_belong_to_a_value_of_a_list
+    pizza = NLtoYAML::Definitions.new(<<~MD).schema
+      - The toppings can be any of cheese, ham or olives.
+      - Ham can have a light smoke (by default) or a strong smoke.
+    MD
+    assert_equal({ "toppings" => "ham" }, pizza["ham.smoke"].only)
+    read = ->(text) { NLtoYAML::Request.new(pizza).read(text).config }
+    assert_equal({ "toppings" => %w[cheese ham], "ham" => { "smoke" => "strong" } }, read["Cheese and a strong smoke."])
+    assert_equal({ "toppings" => %w[ham olives], "ham" => { "smoke" => "light" } }, read["Ham and olives."])
+    assert_equal({ "toppings" => ["cheese"] }, read["Cheese only."])
+    guide = NLtoYAML::Guide.markdown(pizza)
+    assert_includes guide, "    The toppings are cheese and ham.\n    The ham's smoke is light.\n"
+    assert_includes guide, "- Only when the toppings include ham.\n"
   end
 end

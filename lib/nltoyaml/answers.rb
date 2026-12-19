@@ -2,25 +2,27 @@ module NLtoYAML
   # Answers kept in a YAML file so a later run can replay them (the --answers option).
   #
   # Questions left open are written to the file too, with their choices, so someone can answer
-  # them there and run nltoyaml again.
+  # them there and run nltoyaml again. An answer is read as it's written, whatever YAML would
+  # make of it: yes, 2026-12-25 and Issue #5: the sequel are all plain text.
   class Answers
     Entry = Struct.new(:answer, :choices, :rejected)
-    private_constant :Entry
+    IN_QUOTES = /"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'/
+    # A line of the file: a sentence or, indented under it, a question and its answer.
+    LINE = /\A(?<indent>\s*)(?<key>#{IN_QUOTES}|.+?)\s*:(?:\s+(?<answer>.*))?\z/
+    private_constant :Entry, :IN_QUOTES, :LINE
 
     # @param path [String] the YAML file; it doesn't have to exist yet
-    # @raise [Error] if the file doesn't map sentences to answers
+    # @raise [Error] if a line of the file is neither a sentence nor a question
     def initialize(path)
       @path = path
-      @saved = File.exist?(path) ? YAML.safe_load_file(path) || {} : {}
-      raise Error, "#{path} should map sentences to their answers" unless @saved.is_a?(Hash)
-
+      @saved = File.exist?(path) ? read : {}
       @entries = {}
     end
 
-    # @return [String, Integer, nil] the saved answer to this question about this sentence
+    # @return [String, nil] the saved answer to this question about this sentence
     def recall(sentence, prompt)
-      entry = @saved[sentence]
-      entry[prompt] if entry.is_a?(Hash)
+      answer = @saved.dig(sentence, prompt)
+      answer unless answer.to_s.empty?
     end
 
     # Notes an answer used in this run.
@@ -63,6 +65,26 @@ module NLtoYAML
 
     private
 
+    def read
+      questions = nil
+      NLtoYAML.read_file(@path).each_line(chomp: true).with_index(1).with_object({}) do |(line, number), saved|
+        next if line.strip.empty? || line.lstrip.start_with?("#")
+
+        m = LINE.match(line.rstrip)
+        if m && m[:indent].empty? then questions = saved[text(m[:key])] = {}
+        elsif m && questions then questions[text(m[:key])] = text(m[:answer].to_s)
+        else raise Error, "#{@path}, line #{number}: expected a sentence or a question, then a colon"
+        end
+      end
+    end
+
+    # What a sentence, a question or an answer says: without its quotes, if it's all in quotes.
+    def text(scalar)
+      scalar.match?(/\A#{IN_QUOTES}\z/) ? YAML.safe_load(scalar).to_s : scalar
+    rescue Psych::SyntaxError
+      scalar[1..-2]
+    end
+
     def entry_lines(prompt, entry)
       return ["  #{scalar(prompt)}: #{scalar(entry.answer)}"] unless entry.answer.nil?
 
@@ -79,6 +101,10 @@ module NLtoYAML
       notes << "  #{scalar(prompt)}:"
     end
 
-    def scalar(value) = Psych.dump(value.to_s, line_width: -1).delete_prefix("--- ").chomp
+    # The text as YAML would write it, on one line. Where YAML would add a tag (for "<<"), quotes do.
+    def scalar(value)
+      text = Psych.dump(value.to_s, line_width: -1).delete_prefix("--- ").chomp
+      text.start_with?("!") ? "'#{value.to_s.gsub("'", "''")}'" : text
+    end
   end
 end

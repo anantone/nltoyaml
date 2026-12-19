@@ -49,6 +49,13 @@ module NLtoYAML
     # @return [Boolean] true if it takes a list of values
     def many? = @many
 
+    # @return [Boolean] true if its name is a plural, like "leaves" or "powers"
+    def plural? = NLtoYAML.singular(phrase) != phrase
+
+    # @private
+    # "is" or "are", to follow its name.
+    def be = plural? ? "are" : "is"
+
     # @return [Array(String, String), nil] the key and value of the choice it belongs to
     def owner = @only&.first
 
@@ -83,6 +90,7 @@ module NLtoYAML
       alts = NLtoYAML.alternatives(@values.keys.sort_by { -_1.length })
       @pattern = Regexp.new("(?<![\\w-])#{qualifier}(?<value>#{alts})(?![\\w-])", Regexp::IGNORECASE)
       @whole = Regexp.new("\\A(?:#{@pattern.source})\\z", Regexp::IGNORECASE)
+      @folded = @values.transform_keys { NLtoYAML.fold(_1) }
       self
     end
 
@@ -90,10 +98,10 @@ module NLtoYAML
     def find(text)
       return [] if quoted?
 
-      text.to_enum(:scan, @pattern).map do
+      text.to_enum(:scan, @pattern).filter_map do
         m = Regexp.last_match
-        qualified = qualifiers && !m[:qualifier].nil?
-        Hit.new(m.begin(:value), m.end(0), @values.fetch(NLtoYAML.normalize(m[:value])), m[0], qualified)
+        value = @folded[NLtoYAML.fold(m[:value])] or next
+        Hit.new(m.begin(:value), m.end(0), value, m[0], qualifiers && !m[:qualifier].nil?)
       end
     end
 

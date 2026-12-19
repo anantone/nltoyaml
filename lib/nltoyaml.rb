@@ -13,30 +13,58 @@ module NLtoYAML
   # Words skipped when looking for a value. A settings file can add its own with a FILLER constant.
   FILLER = %w[a an the is are be was it its this that and or also of to in on for with as by use using
               like love want need prefer pick choose make set go do try keep change switch just plain pure
-              please].map(&:freeze).freeze
+              please i we you me us my our your but so if then than at from into some any all very really
+              quite too am were been have has had can could will would shall should may might must]
+           .map(&:freeze).freeze
   ARTICLES = %w[a an the].freeze
   QUOTED = /"([^"]*)"|“([^”]*)”/
   NEGATION = /(?<![\w'])(?:not|no|none|nor|neither|never|cannot|without|except|avoid|instead\s+of|
-              (?:rather|other)\s+than|\w+n['’]t)(?![\w'])/ix
+              (?:rather|other)\s+than|(?:any|every)thing\s+but|\w+n['’]t)(?![\w'])/ix
   # The choice that lets someone type a text value.
   TYPE_IT = "type it".freeze
-  private_constant :ARTICLES, :QUOTED, :NEGATION, :TYPE_IT
+  # Singulars that the rules of singular would get wrong: "leave" for leaves, "new" for news.
+  SINGULARS = { "leaves" => "leaf", "lives" => "life", "knives" => "knife", "wives" => "wife", "wolves" => "wolf",
+                "shelves" => "shelf", "halves" => "half", "news" => "news", "means" => "means",
+                "goods" => "goods", "odds" => "odds", "customs" => "customs", "series" => "series",
+                "species" => "species" }.freeze
+  private_constant :ARTICLES, :QUOTED, :NEGATION, :TYPE_IT, :SINGULARS
 
   # @private
   def self.normalize(text) = text.to_s.downcase.split.join(" ")
 
   # @private
+  # The text as it's compared whatever its case: "Straße" and "STRASSE" give the same.
+  def self.fold(text) = text.to_s.downcase(:fold).split.join(" ")
+
+  # @private
   def self.alternatives(words) = words.map { |w| w.split.map { Regexp.escape(_1) }.join('\s+') }.join("|")
+
+  # @private
+  # A text file's content. It should be UTF-8, unless it starts with a byte order mark that says otherwise.
+  def self.read_file(path)
+    raise Error, "No such file: #{path}" unless path && File.exist?(path)
+
+    text = File.read(path, mode: "rb:BOM|UTF-8").encode("UTF-8")
+    raise EncodingError unless text.valid_encoding?
+
+    text
+  rescue EncodingError
+    raise Error, "#{path} isn't UTF-8 text: save it as UTF-8"
+  rescue SystemCallError => e
+    raise Error, "#{path} can't be read: #{e.class.new.message.downcase}"
+  end
 
   # @private
   # The name with its last word in the singular: "powers" gives "power", "zebras" gives "zebra".
   def self.singular(name)
     name.sub(/(\w+)\z/) do |word|
-      case word
-      when /[^aeiou]ies\z/i then word.sub(/ies\z/i, "y")
-      when /(?:ch|sh|x|ss|zz)es\z/i then word.sub(/es\z/i, "")
-      when /[^su]s\z/i then word.chop
-      else word
+      SINGULARS.fetch(word) do
+        case word
+        when /[^aeiou]ies\z/i then word.sub(/ies\z/i, "y")
+        when /(?:ch|sh|x|ss|zz)es\z/i then word.sub(/es\z/i, "")
+        when /[^su]s\z/i then word.chop
+        else word
+        end
       end
     end
   end
@@ -46,12 +74,27 @@ module NLtoYAML
   def self.plural(name)
     name.sub(/(\w+)\z/) do |word|
       case word
+      when *SINGULARS.values then SINGULARS.key(word)
       when /[^aeiou]y\z/i then word.sub(/y\z/i, "ies")
       when /(?:ch|sh|x|ss|zz)\z/i then "#{word}es"
       when /s\z/i then word
       else "#{word}s"
       end
     end
+  end
+
+  # @private
+  # How many letters to add, drop or change to turn one word into the other.
+  def self.distance(a, b)
+    row = (0..b.size).to_a
+    a.each_char.with_index(1) do |ca, i|
+      prev = row[0]
+      row[0] = i
+      b.each_char.with_index(1) do |cb, j|
+        prev, row[j] = row[j], [row[j] + 1, row[j - 1] + 1, prev + (ca == cb ? 0 : 1)].min
+      end
+    end
+    row[b.size]
   end
 
   # @private

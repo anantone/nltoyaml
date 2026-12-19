@@ -29,7 +29,7 @@ class AnswersTest < Minitest::Test
       out = File.join(dir, "out.yml")
       args = [website, tricky, "-n", "-y", "-a", answers, "-o", out]
       run_cli(*args)
-      answer(answers, "Which one did you mean?", "GREEN")
+      answer(answers, "Which theme colour did you mean?", "GREEN")
       answer(answers, %(Did you mean "Hello World"?), "Bob's site")
       answer(answers, %(What is "Leaf"?), "2")
       status, = run_cli(*args)
@@ -50,7 +50,7 @@ class AnswersTest < Minitest::Test
       answers = File.join(dir, "answers.yml")
       args = [website, tricky, "-n", "-a", answers, "-o", File.join(dir, "out.yml")]
       run_cli(*args)
-      answer(answers, "Which one did you mean?", "purple")
+      answer(answers, "Which theme colour did you mean?", "purple")
       assert_equal 1, run_cli(*args).first
       assert_includes File.read(answers), "  # purple isn't one of the choices.\n"
     end
@@ -86,6 +86,88 @@ class AnswersTest < Minitest::Test
       assert_equal odd + ["done"], saved.keys
       assert_equal "no", saved["done"]["Which one?"]
       assert_equal odd.size, answers.open_count
+    end
+  end
+
+  def test_answers_are_read_as_they_are_written
+    Dir.mktmpdir do |dir|
+      definitions = File.join(dir, "definitions.md")
+      File.write(definitions, <<~MD)
+        - The newsletter can be on or off.
+        - The start can be any text in quotes.
+        - The title can be any text in quotes.
+      MD
+      request = File.join(dir, "request.md")
+      File.write(request, "Turn the newsletter to something. The start is tomorrow. The title is Leaf.\n")
+      answers = File.join(dir, "answers.yml")
+      out = File.join(dir, "out.yml")
+      args = [definitions, request, "-n", "-y", "-a", answers, "-o", out]
+      run_cli(*args)
+      answer(answers, "Which newsletter did you mean?", "on")
+      answer(answers, %(Did you mean "tomorrow"?), "2026-12-25")
+      answer(answers, %(Did you mean "Leaf"?), "Issue #5: the sequel")
+      assert_equal 0, run_cli(*args).first
+      assert_equal({ "newsletter" => "on", "start" => "2026-12-25", "title" => "Issue #5: the sequel" },
+                   YAML.safe_load_file(out))
+      assert_equal 0, run_cli(*args).first
+      assert_equal "Issue #5: the sequel", YAML.safe_load_file(out)["title"]
+    end
+  end
+
+  def test_an_answer_in_quotes_is_read_without_them
+    Dir.mktmpdir do |dir|
+      definitions = File.join(dir, "definitions.md")
+      File.write(definitions, "- The title can be any text in quotes.\n- The folder can be any text in quotes.\n")
+      request = File.join(dir, "request.md")
+      File.write(request, "The title is Leaf. The folder is here.\n")
+      answers = File.join(dir, "answers.yml")
+      args = [definitions, request, "-n", "-y", "-a", answers, "-o", "-"]
+      run_cli(*args)
+      answer(answers, %(Did you mean "Leaf"?), %('It''s a "leaf"'))
+      answer(answers, %(Did you mean "here"?), '"C:\qux"')
+      2.times do
+        assert_equal({ "title" => %(It's a "leaf"), "folder" => 'C:\qux' }, YAML.safe_load(run_cli(*args)[1]))
+      end
+    end
+  end
+
+  def test_long_sentences_fit_in_the_file
+    Dir.mktmpdir do |dir|
+      request = File.join(dir, "request.md")
+      File.write(request, "The theme should be gren #{"and I mean it " * 90}now.\n")
+      answers = File.join(dir, "answers.yml")
+      args = [website, request, "-n", "-y", "-a", answers, "-o", "-"]
+      run_cli(*args)
+      answer(answers, "Which theme colour did you mean?", "1")
+      status, out, = run_cli(*args)
+      assert_equal [0, "---\ntheme_colour: green\n"], [status, out]
+    end
+  end
+
+  def test_a_line_that_is_neither_a_sentence_nor_a_question_is_reported
+    Dir.mktmpdir do |dir|
+      answers = File.join(dir, "answers.yml")
+      File.write(answers, "# A comment.\nThe theme should be gren.:\n  no colon here\n")
+      status, _, err = run_cli(website, tricky, "-n", "-a", answers, "-o", "-")
+      assert_equal 1, status
+      assert_equal "#{answers}, line 3: expected a sentence or a question, then a colon\n", err
+      File.write(answers, "  Which one?: green\n")
+      assert_includes run_cli(website, tricky, "-n", "-a", answers, "-o", "-")[2], "#{answers}, line 1: expected"
+    end
+  end
+
+  def test_a_text_to_type_is_asked_for_in_the_file
+    Dir.mktmpdir do |dir|
+      request = File.join(dir, "request.md")
+      File.write(request, "The title is Hello World.\n")
+      answers = File.join(dir, "answers.yml")
+      args = [website, request, "-n", "-y", "-a", answers, "-o", "-"]
+      run_cli(*args)
+      answer(answers, %(Did you mean "Hello World"?), "type it")
+      assert_equal 1, run_cli(*args).first
+      assert_includes File.read(answers), "  # Type the answer.\n  'Type the title:':\n"
+      answer(answers, "Type the title:", %("Leaf" and "Twig"))
+      assert_equal %(---\ntitle: '"Leaf" and "Twig"'\n), run_cli(*args)[1]
     end
   end
 end

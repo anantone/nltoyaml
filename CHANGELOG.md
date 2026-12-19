@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.4.0
+
+- Reading requests:
+  - A text without quotes is asked about first, and its words aren't read as anything else: "The
+    title is Green Days." also made the theme green.
+  - A value that's a word like "none", "no" or "never" is read as the value: "The border should
+    be none."
+  - A value turned down after it's named is left out, like one after "anything but": "Red isn't
+    right.", "Anything but red."
+  - Each quoted text goes to the name it's linked to, without a question: `The sender name is
+    "A", the subject prefix "B".`
+  - Common words like "I", "have" or "very" aren't taken for a shade or for an unknown value, and
+    "leave" or "new" aren't taken for leaves or news.
+  - Values are found whatever their case, also where the letters change ("STRASSE" for "Straße").
+  - The question about an unknown word is now `I don't know "gren". Which theme colour did you
+    mean?`, and shows the word without its quote marks. A saved answer to the old wording is
+    asked again.
+- Markdown: comments (`<!-- -->`), underlined headings and rules (`---`) are skipped. Quote marks
+  (`>`), bold, italics, code marks and links are read as plain text, and struck-out text is left
+  out. "etc." doesn't end a sentence.
+- Files and commands:
+  - Files that start with a byte order mark are read, UTF-16 included. A file that isn't UTF-8,
+    or that can't be read or written, gets a plain message.
+  - Naming the definitions or the request as a file to write (after `-o` or `-a`, or as the
+    settings file of `define`) is refused instead of overwriting it.
+  - `check -h` and `guide -h` show the help, and Ctrl-C ends with "Cancelled."
+- Answers files:
+  - An answer is read as it's written: `yes`, `on`, a date, or a text with a colon or a `#` need
+    no quotes.
+  - A sentence of any length keeps its answers, and a line that can't be read is reported with
+    its number.
+- Folders of requests:
+  - A request or an answers file that can't be read is marked `!!` with the reason, and the
+    others still go through. `Batch::Outcome` has `error`, and the status `:failed`.
+  - The folder's name can have `[`, `{` or `*` in it.
+- Definitions:
+  - "(by default)" works after any value, wherever its sentence is.
+  - A setting can belong to a value of a list: "Ham can have a light smoke or a strong smoke."
+    A request that gives it adds ham to the list.
+  - A rule about a setting that takes several values is refused: it never applied.
+  - A key under another setting's key, a choice within a choice in a settings file, options of
+    the wrong kind and a `say:` that isn't a sentence with `%s` get a message, not a Ruby error.
+- Choices and rules:
+  - Answers that change a choice leave one branch in the YAML, not two.
+  - An answer that breaks another rule gets that rule's question. Each question is asked once:
+    if the answers contradict each other, the setting that's still in the way is left out.
+- `Setting#plural?`.
+- Changelog and issues links in the gemspec.
+
 ## 0.3.0
 
 - `rake build` and `rake release` (Bundler's gem tasks).

@@ -6,9 +6,10 @@ module NLtoYAML
   # left open go there, to be answered before the next run. A request that needs no more answers
   # gets its YAML (alice.yml).
   class Batch
-    # What happened to one request: :done, :waiting (for answers) or :empty (nothing to set).
-    # file is the YAML written when done, or the answers file when waiting.
-    Outcome = Struct.new(:request, :status, :file, :questions)
+    # What happened to one request: :done, :waiting (for answers), :empty (nothing to set) or
+    # :failed (one of its files can't be read: error says why). file is the YAML written when
+    # done, or the answers file when waiting.
+    Outcome = Struct.new(:request, :status, :file, :questions, :error)
 
     # @param schema [Schema]
     # @param folder [String] where the requests are
@@ -23,7 +24,8 @@ module NLtoYAML
 
     # @return [Array<String>] the requests in the folder, in name order
     def requests
-      Dir[File.join(@folder, "*.md")].reject { @skip.include?(File.expand_path(_1)) }
+      paths = Dir.glob("*.md", base: @folder).map { File.join(@folder, _1) }
+      paths.reject { @skip.include?(File.expand_path(_1)) }
     end
 
     # Reads each request, writes its YAML or its open questions, and says how it went.
@@ -44,7 +46,7 @@ module NLtoYAML
       name = File.basename(path, ".md")
       answers_file = File.join(@folder, "#{name}.answers.yml")
       answers = Answers.new(answers_file)
-      request = Request.new(@schema, NoAsker.new(answers:)).read(File.read(path, encoding: "UTF-8"))
+      request = Request.new(@schema, NoAsker.new(answers:)).read(NLtoYAML.read_file(path))
       answers.save
       return Outcome.new(path, :waiting, answers_file, answers.open_count) if request.problems.any?
       return Outcome.new(path, :empty, nil, 0) if request.values.empty?
@@ -52,6 +54,8 @@ module NLtoYAML
       yaml = File.join(@output, "#{name}.yml")
       File.write(yaml, request.config.to_yaml)
       Outcome.new(path, :done, yaml, 0)
+    rescue Error => e
+      Outcome.new(path, :failed, nil, 0, e.message)
     end
   end
 end

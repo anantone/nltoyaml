@@ -76,4 +76,25 @@ class DefinitionsTest < Minitest::Test
                  ], definitions.problems.map { [_1.sentence, _1.message] })
     assert_raises(NLtoYAML::Error) { NLtoYAML::Definitions.new("Hello.").schema }
   end
+
+  def test_a_value_of_two_settings_cannot_have_its_own_settings_unless_named
+    definitions = NLtoYAML::Definitions.new(<<~MD)
+      - The background can be white or black.
+      - The text can be white or black.
+      - White can have a thin edge or a thick edge.
+    MD
+    assert_equal [%("white" is a value of background and text: say which)], definitions.problems.map(&:message)
+  end
+
+  def test_loading_a_file_with_problems_lists_them
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "definitions.md")
+      File.write(path, "- Blah blah.\n- The size can be big.\n- Teal means blue.\n")
+      error = assert_raises(NLtoYAML::Error) { NLtoYAML.load(path) }
+      assert_equal <<~TEXT.chomp, error.message
+        Blah blah. (not understood, try something like "The colour can be green or red.")
+        Teal means blue. (don't know what "blue" is)
+      TEXT
+    end
+  end
 end

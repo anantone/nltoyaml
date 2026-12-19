@@ -37,9 +37,9 @@ class ReaderTest < Minitest::Test
   def test_unknown_value_asks_and_can_be_left_out
     assert_reads website, 'Use ERB, the theme should be teal and the title is "X".',
                  { "theme_colour" => "green", "template_engine" => "ERB", "title" => "X" }, "green",
-                 asked: [%(I don't know "teal" as a theme colour. Which one did you mean?)]
+                 asked: [%(I don't know "teal". Which theme colour did you mean?)]
     assert_reads website, "I want a light theme.", {}, "leave it out",
-                 asked: [%(I don't know "light" as a theme colour. Which one did you mean?)]
+                 asked: [%(I don't know "light". Which theme colour did you mean?)]
   end
 
   def test_typos_offer_the_close_values_first
@@ -57,6 +57,8 @@ class ReaderTest < Minitest::Test
                  asked: [%(The title has no quotes. Did you mean "Hello World"?)]
     assert_reads website, "The title is Not on my watch.", { "title" => "Not on my watch" }, 1
     assert_reads website, "The title is Hello World.", { "title" => "Typed" }, "type it", "Typed"
+    assert_reads website, "The title is 'Leaf'.", { "title" => "Leaf" }, 1,
+                 asked: [%(The title has no quotes. Did you mean "Leaf"?)]
   end
 
   def test_quoted_text_with_no_setting_asks_what_it_is
@@ -126,11 +128,11 @@ class ReaderTest < Minitest::Test
       "Could we go with a greenish theme?" => "greenish"
     }.each do |sentence, word|
       _, prompts = read(website, sentence)
-      assert_equal %(I don't know "#{word}" as a theme colour. Which one did you mean?), prompts.first, sentence
+      assert_equal %(I don't know "#{word}". Which theme colour did you mean?), prompts.first, sentence
     end
     result, prompts = read(website, "The colour of the theme should be gren.", 1)
     assert_equal({ "theme_colour" => "green" }, result.settings)
-    assert_equal [%(I don't know "gren" as a theme colour. Which one did you mean?)], prompts
+    assert_equal [%(I don't know "gren". Which theme colour did you mean?)], prompts
   end
 
   def test_unanswered_questions_become_problems
@@ -143,5 +145,129 @@ class ReaderTest < Minitest::Test
     assert_equal ["template engine: ERB", "title", "ignore it"], result.problems.first.choices
     result, = read(website, "The title is Hello World.", "type it")
     assert_equal [NLtoYAML::Reader::Question.new("Type the title:", nil)], result.problems
+  end
+
+  def test_a_value_can_be_a_negation_word
+    schema = NLtoYAML::Definitions.new(<<~MD).schema
+      - The border can be none, thin or thick.
+      - The newsletter can be yes or no.
+      - The cache can be always or never.
+    MD
+    assert_reads schema, "The border should be none.", { "border" => "none" }, asked: []
+    assert_reads schema, "Newsletter: no.", { "newsletter" => "no" }, asked: []
+    assert_reads schema, "No newsletter, thanks.", { "newsletter" => "no" }, asked: []
+    assert_reads schema, "The cache is never.", { "cache" => "never" }, asked: []
+    assert_reads schema, "Not yes for the newsletter.", { "newsletter" => "no" }, asked: []
+    assert_reads schema, "The border should not be none.", { "border" => "thin" }, "thin",
+                 asked: ["You said not none. Which border then?"]
+  end
+
+  def test_a_value_can_be_turned_down_after_it_is_named
+    assert_reads website, "Red isn't right, use blue.", { "theme_colour" => "blue" }, asked: []
+    assert_reads website, "Red is not what I want.", { "theme_colour" => "green" }, "green",
+                 asked: ["You said not red. Which theme colour then?"]
+    assert_reads website, "Anything but red.", { "theme_colour" => "blue" }, "blue",
+                 asked: ["You said not red. Which theme colour then?"]
+    assert_reads website, "The theme is green, isn't it?", { "theme_colour" => "green" }, asked: []
+    assert_reads website, "Make it green if it isn't already.", { "theme_colour" => "green" }, asked: []
+  end
+
+  def test_filler_words_are_not_shades
+    assert_reads website, "Not red but blue.", { "theme_colour" => "blue" }, asked: []
+    assert_reads website, "I want my theme very light green.", { "theme_colour" => "green" },
+                 asked: [], notes: { "theme_colour" => "light green" }
+  end
+
+  def test_names_in_the_plural_and_the_singular
+    tree = NLtoYAML.load(File.join(EXAMPLES, "tree/definitions.md"))
+    assert_reads tree, "A red leaf.", { "leaves" => "red" }, asked: []
+    assert_reads tree, "Please leave the tree leafless.", { "state" => "leafless" }, asked: []
+    asker = ScriptedAsker.new(["other leaves", "red"])
+    NLtoYAML::Reader.new(tree, asker).read("Leaves: gren.")
+    assert_equal [[%(I don't know "gren". Which leaves did you mean?), ["green", "other leaves", "leave it out"]],
+                  ["Which leaves then?", ["orange", "red", "leave it out"]]], asker.asked
+
+    news = NLtoYAML::Definitions.new("- The news can be on or off.\n- The theme can be dark or light.\n").schema
+    assert_reads news, "I want a new dark theme.", { "theme" => "dark" }, asked: []
+    assert_reads news, "The news is on.", { "news" => "on" }, asked: []
+  end
+
+  def test_case_is_folded_as_it_is_matched
+    schema = NLtoYAML::Definitions.new("- The street can be Hauptstraße or Ring.\n").schema
+    assert_reads schema, "The street is HAUPTSTRASSE.", { "street" => "Hauptstraße" }, asked: []
+  end
+
+  def test_each_quote_goes_to_the_name_it_is_linked_to
+    both = { "sender_name" => "A", "subject_prefix" => "B" }
+    ['The sender name is "A", the subject prefix "B".', 'The sender name is "A"; the subject prefix is "B".',
+     'Sender name: "A", subject prefix: "B".', 'The sender name should be "A", and "B" the subject prefix.',
+     '"A" is the sender name, the subject prefix is "B".'].each do |sentence|
+      assert_reads newsletter, sentence, both, asked: []
+    end
+    assert_reads newsletter, 'The sender name is "A", the subject prefix "B", and "C".',
+                 { "sender_name" => "A", "subject_prefix" => "C" }, 2, asked: ["Which subject prefix did you mean?"]
+    assert_reads newsletter, 'The sender name and the subject prefix: "Le Petit Journal" then "[LPJ]".',
+                 { "sender_name" => "Le Petit Journal", "subject_prefix" => "[LPJ]" }, "sender name",
+                 asked: [%("Le Petit Journal" is for which setting?)]
+  end
+
+  def test_a_name_alone_or_a_quoted_value_turned_down_asks
+    assert_reads website, "The theme.", { "theme_colour" => "red" }, "red", asked: ["Which theme colour did you mean?"]
+    assert_reads website, 'The template engine is not "ERB".', { "template_engine" => "Liquid" }, "Liquid",
+                 asked: ["You said not ERB. Which template engine then?"]
+    assert_reads website, 'Not "ERB".', { "template_engine" => "Liquid" }, "Liquid",
+                 asked: ["You said not ERB. Which template engine then?"]
+  end
+
+  def test_a_value_of_more_than_three_settings_asks_for_one
+    names = %w[background text border shadow]
+    four = NLtoYAML::Definitions.new(names.map { "- The #{_1} can be white or black.\n" }.join).schema
+    asker = ScriptedAsker.new(["border"])
+    result = NLtoYAML::Reader.new(four, asker).read("Use white.")
+    assert_equal [[%("white" is for which setting?), %w[background text border shadow]]], asker.asked
+    assert_equal({ "border" => "white" }, result.settings)
+  end
+
+  def test_plurals_in_ies_and_es
+    schema = NLtoYAML::Definitions.new(<<~MD).schema
+      - The categories can be any of news or sports.
+      - The boxes can be any of small or large.
+    MD
+    assert_reads schema, "The category is sporst.", { "categories" => ["sports"] }, "sports",
+                 asked: [%(I don't know "sporst". Which categories did you mean?)]
+    assert_reads schema, "One box is larg.", { "boxes" => ["large"] }, "large",
+                 asked: [%(I don't know "larg". Which boxes did you mean?)]
+  end
+
+  def test_the_words_of_a_text_without_quotes_are_not_read_as_other_settings
+    assert_reads website, "The title is Green Days.", { "title" => "Green Days" }, %("Green Days"),
+                 asked: [%(The title has no quotes. Did you mean "Green Days"?)]
+    assert_reads website, "The title is My Theme.", { "title" => "My Theme" }, %("My Theme"),
+                 asked: [%(The title has no quotes. Did you mean "My Theme"?)]
+    assert_reads website, "The title is Green Days and the theme is red.",
+                 { "theme_colour" => "red", "title" => "Green Days" }, %("Green Days")
+    assert_reads colours, "The title is White Nights.", { "title" => "White Nights!" }, "type it", "White Nights!",
+                 asked: [%(The title has no quotes. Did you mean "White Nights"?), "Type the title:"]
+    assert_reads newsletter, "The sender name is Subject Prefix Fans.", { "sender_name" => "Subject Prefix Fans" },
+                 %("Subject Prefix Fans")
+  end
+
+  def test_a_text_left_out_leaves_its_words_to_the_other_settings
+    assert_reads website, "Change the title colour to green.", { "theme_colour" => "green" }, "leave it out",
+                 asked: [%(The title has no quotes. Did you mean "colour to green"?)]
+    assert_reads colours, "The title is White Nights.", { "text_colour" => "white" }, "leave it out", "text colour",
+                 asked: [%(The title has no quotes. Did you mean "White Nights"?), %("White" is for which setting?)]
+    result, = read(website, "The title is Green Days.")
+    assert_empty result.settings
+    assert_equal [%(The title has no quotes. Did you mean "Green Days"?)], result.problems.map(&:prompt)
+  end
+
+  def test_an_unknown_word_is_shown_without_its_marks
+    ["The theme is 'gren'.", "The theme is ‘gren’.", "Theme colour — gren"].each do |sentence|
+      assert_reads website, sentence, { "theme_colour" => "green" }, "green",
+                   asked: [%(I don't know "gren". Which theme colour did you mean?)]
+    end
+    assert_reads website, "The theme: -", { "theme_colour" => "red" }, "red",
+                 asked: ["Which theme colour did you mean?"]
   end
 end

@@ -71,13 +71,62 @@ class RulesTest < Minitest::Test
       File.write(path, NLtoYAML::Writer.ruby(tree))
       assert_equal({ "state" => ["leafless"] }, NLtoYAML.load(path)["leaves"].never)
       File.write(path, File.read(path).sub(%(never: {"state" => ["leafless"]}), %(never: {"state" => ["dead"]})))
-      assert_includes assert_raises(NLtoYAML::Error) { NLtoYAML.load(path) }.message, "dead isn't a state"
+      assert_includes assert_raises(NLtoYAML::Error) { NLtoYAML.load(path) }.message, "dead isn't a value of state"
 
       _, out, = run_cli("check", example("tree/definitions.md"))
       assert_includes out, "    not when state is leafless\n"
       _, _, err = run_cli(example("tree/definitions.md"), example("tree/request.md"), "-n", "-o", "-")
       assert_includes err, "   needs an answer: #{prompt}"
       assert_includes NLtoYAML::Guide.markdown(tree), "## Leaves\n\n- Not when the state is leafless.\n"
+    end
+  end
+
+  def plans
+    @plans ||= NLtoYAML::Definitions.new(<<~MD).schema
+      - The plan can be free, team or business.
+      - The trial can be short or long.
+      - The support can be email or phone.
+      - A free plan has no support.
+      - A team plan has no trial.
+      - A business plan has no trial.
+    MD
+  end
+
+  def test_an_answer_can_break_another_rule_which_asks_in_turn
+    asker = ScriptedAsker.new([2, 1])
+    r = NLtoYAML::Request.new(plans, asker).read("A free plan with phone support and a long trial.")
+    assert_equal [["The plan is free, which has no support. Which do you want?",
+                   ["free, without the support", "team, phone support", "business, phone support"]],
+                  ["The plan is team, which has no trial. Which do you want?",
+                   ["team, without the trial", "free, long trial"]]], asker.asked
+    assert_equal({ "plan" => "team", "support" => "phone" }, r.config)
+  end
+
+  def test_a_question_is_asked_once_then_the_setting_goes
+    asker = ScriptedAsker.new([2, 2])
+    r = NLtoYAML::Request.new(plans, asker).read("A free plan with phone support and a long trial.")
+    assert_equal 2, asker.asked.size
+    assert_equal({ "plan" => "free", "trial" => "long" }, r.config)
+    assert_empty r.problems
+  end
+
+  def test_a_rule_cannot_be_about_a_list
+    definitions = NLtoYAML::Definitions.new(<<~MD)
+      - The toppings can be any of cheese, ham or olives.
+      - The crust can be thin or thick.
+      - A ham pizza has no crust.
+    MD
+    assert_equal ["toppings takes several values, so a rule can't be about it"], definitions.problems.map(&:message)
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "pizza.rb")
+      File.write(path, <<~RUBY)
+        SETTINGS = {
+          "toppings" => { names: words(%w[toppings]), values: words(%w[cheese ham]), many: true },
+          "crust" => { names: words(%w[crust]), values: words(%w[thin thick]), never: {"toppings" => ["ham"]} }
+        }
+      RUBY
+      error = assert_raises(NLtoYAML::Error) { NLtoYAML.load(path) }
+      assert_equal "crust: toppings takes several values, so a rule can't be about it", error.message
     end
   end
 end

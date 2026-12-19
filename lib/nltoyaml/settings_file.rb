@@ -48,14 +48,20 @@ module NLtoYAML
     end
 
     def self.check(key, options)
-      say, only, default = options.values_at(:say, :only, :default)
-      raise Error, "#{key}: say should be a string" unless say.nil? || say.is_a?(String)
+      only, default = options.values_at(:only, :default)
+      check_say(key, options[:say])
       unless only.nil? || (only.is_a?(Hash) && only.size == 1 && only.first.all?(String))
         raise Error, %(#{key}: only should name one choice, like only: {"animal" => "dragon"})
       end
       return if default.nil? || Array(default).all?(String)
 
       raise Error, "#{key}: default should be a value, or a list of values"
+    end
+
+    def self.check_say(key, say)
+      format(say, "") unless say.nil?
+    rescue ArgumentError, TypeError
+      raise Error, %(#{key}: say should be a sentence with %s for the value, like "The size will be %s.")
     end
 
     def self.check_never(key, never)
@@ -70,7 +76,7 @@ module NLtoYAML
       raise Error, "#{key}: #{what} should be a list of words, like words(%w[red green])"
     end
 
-    private_class_method :setting, :common_options, :check, :check_never, :list
+    private_class_method :setting, :common_options, :check, :check_say, :check_never, :list
 
     # Turns the parsed file's plain values into Ruby values, without running anything.
     class Literals
@@ -81,7 +87,7 @@ module NLtoYAML
 
       def initialize(path)
         @path = path
-        parsed = Prism.parse(File.read(path, encoding: "UTF-8"), filepath: path)
+        parsed = Prism.parse(NLtoYAML.read_file(path), filepath: path)
         if parsed.failure?
           error = parsed.errors.first
           raise Error, "#{path}:#{error.location.start_line}: #{error.message}"

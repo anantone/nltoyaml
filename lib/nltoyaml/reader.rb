@@ -21,8 +21,14 @@ module NLtoYAML
                                                           |choose|pick|go|keep|change|switch|try|need|please)\b)/ix
     # Where a value usually sits: after "is", "be" (as in "should be") or a colon, up to the end of the clause.
     VALUE_SPOT = /(?:\b(?:is|are|be|was|were)\b|:)\s*([^,;.!?]*)/i
-    VERBS = %w[should would could must will shall can may might].freeze
-    private_constant :Quote, :Pick, :COPULA, :CLAUSE_END, :VALUE_SPOT, :VERBS
+    # A word, with the apostrophes and hyphens inside it but not the marks around it.
+    WORD = /[[:alnum:]]+(?:['’-][[:alnum:]]+)*/
+    # Words that link a name and its value, with no distance between them.
+    LINKS = (ARTICLES + %w[is are was were be been will would should must shall can could may might to]).freeze
+    # What follows a value that's turned down: "Red is not what I want."
+    REJECTED = /\A\s+(?:(?:is|are|was|were)\s+(?:not|never|no\s+longer)\b
+                       |(?:is|are|was|were|does|do|did|wo|ca)n['’]t\b)/ix
+    private_constant :Quote, :Pick, :COPULA, :CLAUSE_END, :VALUE_SPOT, :WORD, :LINKS, :REJECTED
 
     # @param schema [Schema]
     # @param asker [NoAsker] answers the questions an unclear sentence raises
@@ -42,11 +48,10 @@ module NLtoYAML
       @ignored = []
       @found = {}
       @excluded = {}
+      @texts = []
       read_quotes
-      @hits = @schema.settings.reject(&:quoted?).flat_map { |s| s.find(@plain).map { [s, _1] } }
-      @said = unshadowed(@schema.mentions(@plain))
-      @named = @said.flat_map(&:settings).uniq
-      @negated = negations
+      read_words
+      take_unquoted_texts if @quotes.empty?
       take_values
       take_quoted_values
       give_quotes
@@ -67,6 +72,32 @@ module NLtoYAML
       end
     end
 
+    def read_words
+      @hits = @schema.settings.reject(&:quoted?).flat_map { |s| s.find(@plain).map { [s, _1] } }
+      @said = unshadowed(@schema.mentions(@plain))
+      @named = @said.flat_map(&:settings).uniq
+      @negated = negations
+    end
+
+    # In a sentence without quotes, the words after the name of a text setting are its text, and
+    # are asked about first: in "The title is Green Days.", green isn't a colour. They're read
+    # like any other words when the answer is to leave the text out.
+    def take_unquoted_texts
+      while (s = @named.find { unquoted?(_1) })
+        @texts << s
+        guess = words_after(s)
+        next if ask_text(s) == :skip
+
+        @plain[@plain.index(guess, mention_of(s).stop), guess.size] = " " * guess.size
+        read_words
+      end
+    end
+
+    # A text setting with words after its name, when no other setting shares that name.
+    def unquoted?(s)
+      s.quoted? && !@texts.include?(s) && words_after(s) && @said.any? { _1.settings == [s] }
+    end
+
     # Names inside a value of another setting aren't mentions: in "a tree with leaves", "with
     # leaves" is a state, and doesn't name the leaves.
     def unshadowed(mentions)
@@ -76,9 +107,13 @@ module NLtoYAML
       end
     end
 
+    # What each negation covers, up to the end of its clause. A negation that's a value itself,
+    # like "none" for a border, isn't one.
     def negations
-      @plain.to_enum(:scan, NEGATION).map do
+      @plain.to_enum(:scan, NEGATION).filter_map do
         m = Regexp.last_match
+        next if @hits.any? { |_, hit| hit.at <= m.begin(0) && m.end(0) <= hit.stop }
+
         m.begin(0)...(@plain.index(CLAUSE_END, m.end(0)) || @plain.size)
       end
     end
@@ -89,7 +124,7 @@ module NLtoYAML
 
     def take_group(group)
       hit = group.first[1]
-      return group.each { |s, h| exclude(s, h.value) } if negated?(hit.at)
+      return group.each { |s, h| exclude(s, h.value) } if negated?(hit.at) || @plain[hit.stop..].match?(REJECTED)
 
       owners(group.map(&:first), hit.at...hit.stop, %("#{hit.phrase}")).each do |s|
         add_hit(s, group.find { _1.first == s }[1])
@@ -178,8 +213,8 @@ module NLtoYAML
     end
 
     def settle_missing
-      missing = (@named + @excluded.keys).uniq.reject { @found.key?(_1) || (_1.many? && @excluded.key?(_1)) }
-      (missing - shadowed).each { _1.quoted? ? ask_text(_1) : ask_choice(_1) }
+      missing = (@named + @excluded.keys).uniq - @found.keys - @texts - shadowed
+      missing.reject { _1.many? && @excluded.key?(_1) }.each { _1.quoted? ? ask_text(_1) : ask_choice(_1) }
     end
 
     # Settings named only by words that also name another setting, which got a value or fits
@@ -207,7 +242,7 @@ module NLtoYAML
 
     def choice_prompt(s, excluded, word)
       if excluded.any? then "You said not #{excluded.join(" or ")}. Which #{s.label} then?"
-      elsif word then %(I don't know "#{word}" as a #{s.label}. Which one did you mean?)
+      elsif word then %(I don't know "#{word}". Which #{s.label} did you mean?)
       else "Which #{s.label} did you mean?"
       end
     end
@@ -216,32 +251,21 @@ module NLtoYAML
       skip = ["leave it out", :skip]
       return ask(prompt, left.map { [_1, _1] } + [skip]) unless close.any? && close.size < left.size
 
-      answer = ask(prompt, close.map { [_1, _1] } + [["another #{s.label}", :more], skip])
+      answer = ask(prompt, close.map { [_1, _1] } + [["#{s.plural? ? "other" : "another"} #{s.label}", :more], skip])
       answer == :more ? ask("Which #{s.label} then?", (left - close).map { [_1, _1] } + [skip]) : answer
     end
 
     def similar?(word, value)
       word = NLtoYAML.normalize(word)
       value = NLtoYAML.normalize(value)
-      (word.size >= 3 && value.start_with?(word)) || distance(word, value) <= [1, value.size / 3].max
-    end
-
-    def distance(a, b)
-      row = (0..b.size).to_a
-      a.each_char.with_index(1) do |ca, i|
-        prev = row[0]
-        row[0] = i
-        b.each_char.with_index(1) do |cb, j|
-          prev, row[j] = row[j], [row[j] + 1, row[j - 1] + 1, prev + (ca == cb ? 0 : 1)].min
-        end
-      end
-      row[b.size]
+      (word.size >= 3 && value.start_with?(word)) || NLtoYAML.distance(word, value) <= [1, value.size / 3].max
     end
 
     def ask_text(s)
       guess = words_after(s)
       options = guess ? [[%("#{guess}"), guess]] : []
-      prompt = guess ? %(The #{s.label} has no quotes. Did you mean "#{guess}"?) : "What should the #{s.label} be?"
+      prompt = "What should the #{s.label} be?"
+      prompt = %(The #{s.label} #{s.plural? ? "have" : "has"} no quotes. Did you mean "#{guess}"?) if guess
       answer = ask(prompt, options + [[TYPE_IT, :type], ["leave it out", :skip]])
       if answer == :type
         prompt = "Type the #{s.label}:"
@@ -249,6 +273,7 @@ module NLtoYAML
         @problems << Question.new(prompt, nil) if answer.nil?
       end
       add(s, answer) if answer.is_a?(String) && !answer.empty?
+      answer
     end
 
     def owners(candidates, range, label)
@@ -270,18 +295,17 @@ module NLtoYAML
     # Of settings that belong to choices, the ones whose choice is made ("a zebra with a long
     # tongue" is a zebra's tongue), else the ones whose choice is still open.
     def fitting(candidates)
-      made = candidates.select { chosen(_1) == _1.owner&.last }
+      made = candidates.select { _1.only.nil? || chosen(_1).include?(_1.owner.last) }
       return made if made.any?(&:only)
 
-      open = candidates.reject { _1.only && chosen(_1) }
+      open = candidates.reject { _1.only && chosen(_1).any? && !@schema[_1.owner.first].many? }
       open.any? ? open : candidates
     end
 
-    # The value chosen so far for the setting s belongs to, in this sentence or earlier ones.
+    # The values chosen so far for the setting that s belongs to, in this sentence or earlier ones.
     def chosen(s)
-      key = s.owner&.first or return
-      picks = @found.find { |o, _| o.key == key }&.last
-      picks ? picks.first.value : @context[key]
+      picks = @found.find { |o, _| o.key == s.owner.first }&.last
+      picks ? picks.map(&:value) : Array(@context[s.owner.first])
     end
 
     def nearest(pool, range)
@@ -295,45 +319,46 @@ module NLtoYAML
       winners.first if winners.size == 1
     end
 
+    # How far a name is from a value or a quote: the words and the commas between them, but for
+    # those that link the two, so that "the title is" is nearer than ", the title".
     def gap(mention, range)
       between = mention.at < range.begin ? @plain[mention.stop...range.begin] : @plain[range.end...mention.at]
-      between.to_s.scan(/[[:alnum:]'’]+/).count { !ARTICLES.include?(_1.downcase) }
+      between.to_s.scan(/#{WORD}|[,;]/).count { !LINKS.include?(_1.downcase) }
     end
 
     def all_of(pool)
-      if pool.size.between?(2, 3)
-        [[pool.size == 2 ? "both" : "all three", pool]]
-      else
-        []
-      end
+      label = { 2 => "both", 3 => "all three" }[pool.size]
+      label ? [[label, pool]] : []
     end
 
+    def mention_of(s) = @said.find { _1.settings.include?(s) }
+
     def words_after(s)
-      mention = @said.find { _1.settings.include?(s) } or return
+      mention = mention_of(s) or return
       rest = @plain[mention.stop..]
       rest = rest.sub(COPULA, "") while rest.match?(COPULA)
-      guess = rest[/\A[^,;.!?]*/].sub(/\s+(?:and|but|or|with|for)\s.*\z/i, "").strip
+      guess = rest[/\A[^,;.!?]*/].sub(/\s+(?:and|but|or|with|for)\s.*\z/i, "")
+      guess = guess.gsub(/\A['‘’\s]+|['‘’\s]+\z/, "")
       guess unless guess.empty?
     end
 
     # The word meant as a value that isn't one: first where values sit, after a "be" verb or a
     # colon ("The colour of the theme should be teal"), else next to the setting's name.
     def unknown_word(s)
-      mention = @said.find { _1.settings.include?(s) } or return
+      mention = mention_of(s) or return
       spot = @plain[mention.stop..][VALUE_SPOT, 1]
-      found = spot&.scan(/[[:alnum:]'’-]+/)&.find { value_word?(_1) }
+      found = spot&.scan(WORD)&.find { value_word?(_1) }
       return found if found
 
-      before = @plain[0...mention.at].scan(/[[:alnum:]'’-]+/).reverse.find { !ARTICLES.include?(_1.downcase) }
-      words = words_after(s).to_s.split
-      words << before if before && !FILLER.include?(before.downcase)
+      before = @plain[0...mention.at].scan(WORD).reverse.find { !ARTICLES.include?(_1.downcase) }
+      words = words_after(s).to_s.scan(WORD)
+      words << before if before && !@schema.filler.include?(before.downcase)
       words.find { value_word?(_1) }
     end
 
-    # Not a filler word, a negation, a verb like "should", or the name of a setting.
+    # Not a filler word, a negation or the name of a setting.
     def value_word?(word)
-      !FILLER.include?(word.downcase) && !word.match?(NEGATION) && !VERBS.include?(word.downcase) &&
-        @schema.mentions(word).empty?
+      !@schema.filler.include?(word.downcase) && !word.match?(NEGATION) && @schema.mentions(word).empty?
     end
 
     def ask(prompt, options)

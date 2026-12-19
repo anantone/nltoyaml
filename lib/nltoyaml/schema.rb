@@ -22,7 +22,7 @@ module NLtoYAML
         s.compile(filler)
       end
       @owners = {}
-      settings.each { |s| s.names.each { (@owners[NLtoYAML.normalize(_1)] ||= []) << s } }
+      settings.each { |s| s.names.each { (@owners[NLtoYAML.fold(_1)] ||= []) << s } }
       add_number_forms
       names = NLtoYAML.alternatives(@owners.keys.sort_by { -_1.length })
       @names = Regexp.new("(?<![\\w-])(?:#{names})(?![\\w-])", Regexp::IGNORECASE)
@@ -39,9 +39,10 @@ module NLtoYAML
     def mentions(text)
       return [] if @owners.empty?
 
-      text.to_enum(:scan, @names).map do
+      text.to_enum(:scan, @names).filter_map do
         m = Regexp.last_match
-        Mention.new(m.begin(0), m.end(0), @owners.fetch(NLtoYAML.normalize(m[0])))
+        owners = @owners[NLtoYAML.fold(m[0])] or next
+        Mention.new(m.begin(0), m.end(0), owners)
       end
     end
 
@@ -57,28 +58,31 @@ module NLtoYAML
     private
 
     def check(s)
-      links = s.only ? [s.owner.first, [s.owner.last]] : nil
-      [links, *s.never&.to_a].compact.each { |key, values| check_link(s, key, values) }
-      return if s.default.nil? || s.quoted?
+      under = s.path[0..-2].each_index.map { s.path[0.._1].join(".") }.find { self[_1] }
+      raise Error, "#{s.key}: #{under} is a setting, so nothing can go under it" if under
 
-      wrong = Array(s.default) - s.choices
+      check_links(s)
+      wrong = s.quoted? ? [] : Array(s.default) - s.choices
       raise Error, "#{s.key}: the default #{wrong.join(", ")} isn't one of its values" if wrong.any?
     end
 
-    # only: and never: name values of another setting.
-    def check_link(s, key, values)
-      other = self[key]
-      raise Error, "#{s.key}: there's no setting #{key}" unless other
-
-      wrong = values - other.choices
-      raise Error, "#{s.key}: #{wrong.join(", ")} isn't a #{other.label}" if wrong.any?
+    # only: and never: name values of another setting, and never: of one that takes a single value.
+    def check_links(s)
+      [s.only, s.never].compact.flat_map(&:to_a).each do |key, values|
+        other = self[key] or raise Error, "#{s.key}: there's no setting #{key}"
+        wrong = Array(values) - other.choices
+        raise Error, "#{s.key}: #{wrong.join(", ")} isn't a value of #{key}" if wrong.any?
+      end
+      many = s.never&.keys&.find { self[_1].many? }
+      raise Error, "#{s.key}: #{many} takes several values, so a rule can't be about it" if many
     end
 
     # "zebras" names what "zebra" names, and "power" what "powers" names, unless that's
-    # already the name of something else.
+    # already the name of something else, or a filler word ("use" for "uses").
     def add_number_forms
       @owners.to_a.each do |name, owners|
-        [NLtoYAML.singular(name), NLtoYAML.plural(name)].each { @owners[_1] ||= owners }
+        forms = [NLtoYAML.singular(name), NLtoYAML.plural(name)] - @filler
+        forms.each { @owners[_1] ||= owners }
       end
     end
   end

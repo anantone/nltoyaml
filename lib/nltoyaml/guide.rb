@@ -25,8 +25,13 @@ module NLtoYAML
 
     # When it can be set: for one choice of another setting, or not for some values of one.
     def self.limits(schema, s)
-      lines = s.only ? ["Only when the #{schema[s.owner.first].label} is #{s.owner.last}."] : []
-      lines + (s.never || {}).map { |key, values| "Not when the #{schema[key].label} is #{NLtoYAML.listing(values)}." }
+      rules = (s.never || {}).map do |key, values|
+        "Not when the #{schema[key].label} #{schema[key].be} #{NLtoYAML.listing(values)}."
+      end
+      return rules unless s.only
+
+      owner = schema[s.owner.first]
+      ["Only when the #{owner.label} #{owner.many? ? "include" : owner.be} #{s.owner.last}.", *rules]
     end
 
     def self.values(s)
@@ -47,7 +52,7 @@ module NLtoYAML
     def self.example(schema)
       picked = {}
       sentences = schema.settings.filter_map do |s|
-        next if s.only && picked[s.owner.first] != s.owner.last
+        next if s.only && !Array(picked[s.owner.first]).include?(s.owner.last)
         next if s.never&.any? { |key, values| values.include?(picked[key]) }
 
         picked[s.key] = sample(s)
@@ -65,7 +70,7 @@ module NLtoYAML
     end
 
     def self.sentence(s, value)
-      verb = s.many? || NLtoYAML.plural(s.phrase) == s.phrase ? "are" : "is"
+      verb = s.many? || s.plural? ? "are" : "is"
       shown = s.quoted? ? %("#{value}") : NLtoYAML.listing(Array(value), "and")
       "The #{s.label} #{verb} #{shown}."
     end

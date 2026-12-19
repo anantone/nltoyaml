@@ -73,7 +73,7 @@ nltoyaml asks, with numbered choices. Type a number, or the choice itself:
 
     $ nltoyaml definitions.md typo.md
     ?? Use a gren theme with Liquid, not ERB.
-       I don't know "gren" as a theme colour. Which one did you mean?
+       I don't know "gren". Which theme colour did you mean?
          1) green
          2) another theme colour
          3) leave it out
@@ -93,11 +93,13 @@ the questions are written to `answers.yml` with their choices:
       #   1) green
       #   2) another theme colour
       #   3) leave it out
-      I don't know "gren" as a theme colour. Which one did you mean?:
+      I don't know "gren". Which theme colour did you mean?:
 
 Write the answer after the colon (`green`, or its number `1`), then run the same command again.
 Answers that may lead to a follow-up question are fine: the next run asks it, in the same file.
 
+- An answer is read as it's written, up to the end of the line. It needs no quotes, even if it's
+  `yes`, a date, or a text with a colon or a `#` in it.
 - Where a choice is "type it", you can write the text itself as the answer.
 - Answers stay in the file and are replayed on every run, so you're never asked twice. Only the
   answers used in the last run are kept.
@@ -149,7 +151,8 @@ has checked it can read. The start of the guide for the quick start's definition
 
 Nobody is asked anything during the run. Each request that's clear gets its YAML next to it
 (`-o DIR` puts the YAML files in another folder). Each one with questions gets an answers file,
-like the one above.
+like the one above. A request that can't be read, or whose answers file can't, is marked `!!` with
+the reason, and the others still go through.
 
 **5. Get the questions answered**: send `bob.answers.yml` to Bob, or answer it yourself. Then run
 the same command again. Finished requests are simply written again, and the command exits with
@@ -207,6 +210,10 @@ A default gives way to the rule: if the state were leafless by default, "Red lea
 `state: with leaves`, its only other value. A setting's name inside a value isn't counted as a
 mention: "a tree with leaves" is the state "with leaves", not leaves of no colour.
 
+When an answer breaks another rule, that one asks in turn. Each question is asked once: if the
+answers contradict each other, the setting that's still in the way is left out. A rule can't be
+about a setting that takes several values.
+
 ### Settings that belong to one choice
 
 When a sentence is about a value of another setting, like "dragon", its setting only exists for
@@ -229,6 +236,16 @@ like "A unicorn with a forked tongue.", gets a question: a unicorn without the t
 dragon with it. Two choices can each have a setting with the same name, like a dragon's tongue
 and a zebra's tongue.
 
+The choice can be one value of a list. With "The toppings can be any of cheese, ham or olives."
+and "Ham can have a light smoke or a strong smoke.", "Cheese and a strong smoke." adds ham to the
+toppings:
+
+    toppings:
+    - cheese
+    - ham
+    ham:
+      smoke: strong
+
 ## Writing requests
 
 Write normal sentences. nltoyaml looks for the settings and values you defined and ignores the
@@ -236,13 +253,16 @@ rest, so "I'd like a weekly newsletter that goes out on Friday mornings." is fin
 
 - Put text values in quotes: `The title is "Leaf".` Without quotes, nltoyaml offers its guess
   and asks.
-- Say what you don't want: `Use Liquid, not ERB.` If that leaves a choice open, it asks.
+- Say what you don't want, before or after it: `Use Liquid, not ERB.`, `Anything but red.`,
+  `Red isn't right.` If that leaves a choice open, it asks. A value that's a word like "none" or
+  "no" is read as the value: `The border should be none.`
 - If two sentences set the same setting, it asks which value to keep. A setting that takes several
   values gathers them from every sentence instead, and "no fire power" takes one out.
 - Settings left out get their default, if they have one.
-- List items, paragraphs and several sentences per line all work. Headings and fenced code
-  blocks are skipped. Sentences aren't split after Dr., Mr., Mrs., Ms., St., Prof., Jr., Sr.,
-  vs., e.g. or i.e.
+- List items, paragraphs and several sentences per line all work. Headings, comments
+  (`<!-- -->`) and fenced code blocks are skipped. Quote marks (`>`), bold, italics and links are
+  read as plain text, and struck-out text is left out. Sentences aren't split after Dr., Mr.,
+  Mrs., Ms., St., Prof., Jr., Sr., vs., etc., e.g. or i.e.
 
 ## Commands and options
 
@@ -259,6 +279,9 @@ rest, so "I'd like a weekly newsletter that goes out on Friday mornings." is fin
 | `-y` | Save without the final "Is this correct?" question. |
 | `-n` | Never ask: unclear sentences are rejected and nothing is saved. |
 | `-v`, `-h` | Show the version, or the help. |
+
+Files are read as UTF-8. Naming the definitions or the request as a file to write is refused, so
+a slip can't overwrite them.
 
 ## Ready settings files
 

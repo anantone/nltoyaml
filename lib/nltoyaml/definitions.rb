@@ -10,7 +10,7 @@ module NLtoYAML
     NEVER = /\A(?<subject>.+?)\s+(?:(?:does|do|can|may|must|should|will)\s*(?:not|n['’]t)|cannot|never)\s+
              (?:have|has|get)\s+(?:an?\s+|any\s+)?(?<what>.+)\z/ix
     HAS_NO = /\A(?<subject>.+?)\s+(?:has|have)\s+no\s+(?<what>.+)\z/i
-    INLINE_DEFAULT = /\s*\((?:by\s+default|the\s+default|default)\)\z/i
+    INLINE_DEFAULT = /\s*\((?:by\s+default|the\s+default|default)\)/i
     DEFAULT_FIRST = /\Aby\s+default,?\s+(?<subject>.+?)\s+(?:is|are|will\s+be)\s+(?<value>.+)\z/i
     DEFAULT_LAST = /\A(?<subject>.+?)\s+(?:is|are|will\s+be)\s+(?<value>.+?),?\s+by\s+default\z/i
     POSSESSIVE = /\A(?:the\s+|an?\s+)?(?<owner>.+?)(?:['’]s|s['’])\s+(?<name>.+)\z/i
@@ -49,7 +49,7 @@ module NLtoYAML
     # @return [Schema]
     # @raise [Error] if a definition isn't understood
     def self.load(path)
-      definitions = new(File.read(path, encoding: "UTF-8"))
+      definitions = new(NLtoYAML.read_file(path))
       return definitions.schema if definitions.problems.empty?
 
       raise Error, definitions.problems.map { "#{_1.sentence} (#{_1.message})" }.join("\n")
@@ -159,7 +159,9 @@ module NLtoYAML
       phrase, only, items = target
       s = @settings[key_for(phrase, only)] || create(phrase, only)
       @touched[@index] = s
-      fill(s, text, items, many, m[:also] || m[:also2])
+      written = list(text)
+      defaults = marked(text).filter_map { |item| (at = written.index(item)) && items[at] }
+      fill(s, text, items, many, m[:also] || m[:also2]) || mark_default(s, defaults & s.choices)
     end
 
     # What a choice sentence is about: [phrase, only, items], or a message saying what's wrong.
@@ -184,11 +186,11 @@ module NLtoYAML
       return about_thing(owner, phrase, items) if found.nil?
       return found if found.is_a?(String)
 
-      phrase, items = head_noun(items, phrase) unless text.match?(/["“]/)
-      return %(say what these are, like "A #{NLtoYAML.singular(bare(owner))}'s … can be …") unless phrase
-
       setting, value = found
-      [phrase, { setting.key => value }, items]
+      phrase, items = head_noun(items, phrase) unless text.match?(/["“]/)
+      return [phrase, { setting.key => value }, items] if phrase
+
+      %("#{value}" is a value of #{setting.label}: say what these are, like "A #{value}'s … can be …")
     end
 
     # "A tree's leaves", when a tree is neither a setting nor a value: the settings are about a
@@ -223,17 +225,16 @@ module NLtoYAML
       s.qualifiers = true if items.reject! { _1.match?(SHADES) }
       return "no values given" if items.empty?
 
-      add_values(s, items)
+      items.filter_map { add_value(s, _1, _1) }.first
     end
 
-    # The values, and the default marked with "(by default)" after one of them.
-    def add_values(s, items)
-      chosen = items.grep(INLINE_DEFAULT).map { _1.sub(INLINE_DEFAULT, "") }
-      return "only one of the values can be the default" if chosen.size > 1 && !s.many?
+    # The values that "(by default)" follows become the default.
+    def mark_default(s, defaults)
+      return if defaults.empty? || s.quoted?
+      return "only one of the values can be the default" if defaults.size > 1 && !s.many?
 
-      message = items.map { _1.sub(INLINE_DEFAULT, "") }.filter_map { add_value(s, _1, _1) }.first
-      s.default = s.many? ? chosen : chosen.first if chosen.any?
-      message
+      s.default = s.many? ? defaults : defaults.first
+      nil
     end
 
     def free_text(s)
@@ -314,6 +315,7 @@ module NLtoYAML
 
       owner, value = found
       return %("#{value}" is a #{s.label} itself) if owner.equal?(s)
+      return "#{owner.label} takes several values, so a rule can't be about it" if owner.many?
 
       s.never ||= {}
       s.never[owner.key] = (s.never[owner.key] || []) | [value]
@@ -406,8 +408,11 @@ module NLtoYAML
       nil
     end
 
+    # The items of a list that "(by default)" follows.
+    def marked(text) = text.scan(/(.*?)#{INLINE_DEFAULT}/).filter_map { |(before)| list(before).last }
+
     def list(text)
-      items = text.scan(/"[^"]*"|“[^”]*”|[^,"“]+/).flat_map do |part|
+      items = text.gsub(INLINE_DEFAULT, "").scan(/"[^"]*"|“[^”]*”|[^,"“]+/).flat_map do |part|
         part.match?(/\A["“]/) ? [part[1..-2]] : part.split(/\s+(?:and|or)\s+|\A\s*(?:and|or)\s+/i)
       end
       items.map { _1.strip.sub(/\A(?:the|an?|either|one\s+of)\s+/i, "") }.reject(&:empty?)

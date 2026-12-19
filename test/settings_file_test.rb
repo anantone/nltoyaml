@@ -133,4 +133,38 @@ class SettingsFileTest < Minitest::Test
       end
     end
   end
+
+  def test_options_of_the_wrong_kind_are_reported
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "settings.rb")
+      size = "names: words(%w[size]), values: words(%w[big small])"
+      {
+        %("size" => "big") => "size: its options should be a hash",
+        %("size" => { values: words(%w[big]) }) => "size: names should be a list of words",
+        %("size" => { #{size}, synonyms: %w[large] }) => "size: synonyms should be a hash",
+        %("size" => { #{size}, say: "100% sure: %s" }) => "size: say should be a sentence with %s for the value",
+        %("size" => { #{size}, say: %w[big] }) => "size: say should be a sentence with %s for the value",
+        %("size" => { #{size}, only: "big" }) => "size: only should name one choice",
+        %("size" => { #{size}, default: { "a" => "b" } }) => "size: default should be a value, or a list of values",
+        %("size" => { #{size}, never: "big" }) => "size: never should list the values it can't go with"
+      }.each do |setting, message|
+        File.write(path, "SETTINGS = { #{setting} }\n")
+        error = assert_raises(NLtoYAML::Error, setting) { NLtoYAML.load(path) }
+        assert_includes error.message, message
+      end
+    end
+  end
+
+  def test_files_that_are_missing_or_not_text_are_reported
+    assert_equal "No such file: nowhere.rb", assert_raises(NLtoYAML::Error) { NLtoYAML.load("nowhere.rb") }.message
+    assert_equal "No such file: nowhere.md", assert_raises(NLtoYAML::Error) { NLtoYAML.load("nowhere.md") }.message
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "latin1.md")
+      File.binwrite(path, "- The th\xE8me can be green or red.\n")
+      error = assert_raises(NLtoYAML::Error) { NLtoYAML.load(path) }
+      assert_equal "#{path} isn't UTF-8 text: save it as UTF-8", error.message
+      error = assert_raises(NLtoYAML::Error) { NLtoYAML.load(dir) }
+      assert_equal "#{dir} can't be read: is a directory", error.message
+    end
+  end
 end

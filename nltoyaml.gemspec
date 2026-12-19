@@ -17,5 +17,7 @@ Gem::Specification.new do |spec|
   spec.bindir = "bin"
   spec.executables = ["nltoyaml"]
   spec.metadata["source_code_uri"] = spec.homepage
+  spec.metadata["changelog_uri"] = "#{spec.homepage}/src/branch/main/CHANGELOG.md"
+  spec.metadata["bug_tracker_uri"] = "#{spec.homepage}/issues"
   spec.metadata["rubygems_mfa_required"] = "true"
 end

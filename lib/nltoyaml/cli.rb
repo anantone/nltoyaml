@@ -30,20 +30,25 @@ module NLtoYAML
     # @param argv [Array<String>] the command-line arguments
     # @return [Integer] the exit status
     def run(argv)
-      case argv.first
-      when "check" then check(argv.drop(1))
-      when "define" then define(argv.drop(1))
-      when "guide" then guide(argv.drop(1))
-      else convert(argv)
-      end
-    rescue Error, OptionParser::ParseError, SystemCallError, Psych::Exception => e
+      command, *rest = argv
+      return convert(argv) unless COMMANDS.include?(command)
+      return show(:help, convert_parser(Options.new)) if rest.intersect?(%w[-h --help])
+
+      send(command, rest)
+    rescue Error, OptionParser::ParseError => e
       error(e.message)
+    rescue SystemCallError => e
+      error(e.message.sub(/ @ \w+/, ""))
+    rescue Interrupt
+      @err.puts "\nCancelled."
+      130
     end
 
     private
 
+    COMMANDS = %w[check define guide].freeze
     Options = Struct.new(:output, :yes, :questions, :answers, :show)
-    private_constant :USAGE, :Options
+    private_constant :USAGE, :COMMANDS, :Options
 
     def convert(argv)
       options = Options.new(nil, false, true, nil, nil)
@@ -58,6 +63,9 @@ module NLtoYAML
 
     def convert_one(schema_path, request_path, options)
       options.output ||= "config.yml"
+      twice = named_twice([schema_path, request_path], [options.output, options.answers].compact)
+      return error(twice) if twice
+
       ui = options.output == "-" ? @err : @out
       schema = load_schema(schema_path, ui) or return 1
       answers = options.answers && Answers.new(options.answers)
@@ -67,6 +75,14 @@ module NLtoYAML
 
       finish(ui, schema, request, options, answers)
     end
+
+    # What's wrong when a file to write is also a file to read, or the other file to write.
+    def named_twice(read, written)
+      path = written.find { |file| (read + written).count { same_file?(file, _1) } > 1 }
+      "#{path} would be overwritten: it's named twice in this command." if path
+    end
+
+    def same_file?(a, b) = File.expand_path(a) == File.expand_path(b) || File.identical?(a, b)
 
     def batch(schema_path, folder, options)
       return error("With a folder, each request gets its own answers file: leave out -a.") if options.answers
@@ -86,6 +102,7 @@ module NLtoYAML
       case outcome.status
       when :done then @out.puts "ok #{name}: saved #{outcome.file}"
       when :waiting then @out.puts "?? #{name}: #{outcome.questions} question(s) waiting in #{outcome.file}"
+      when :failed then @out.puts "!! #{name}: #{outcome.error}"
       else @out.puts "-- #{name}: nothing to set"
       end
     end
@@ -95,10 +112,10 @@ module NLtoYAML
       @out.puts "\n#{done} of #{outcomes.size} request(s) done."
       return 0 if done == outcomes.size
 
-      @out.puts "Answer the questions in the answers files, then run the same command again." if
-        outcomes.any? { _1.status == :waiting }
-      @out.puts "A request with nothing to set names no setting: `nltoyaml guide` shows what can be set." if
-        outcomes.any? { _1.status == :empty }
+      advice = { waiting: "Answer the questions in the answers files, then run the same command again.",
+                 failed: "Fix the files marked !!, then run the same command again.",
+                 empty: "A request with nothing to set names no setting: `nltoyaml guide` shows what can be set." }
+      advice.each { |status, line| @out.puts line if outcomes.any? { _1.status == status } }
       1
     end
 
@@ -119,7 +136,7 @@ module NLtoYAML
 
     def read_request(ui, schema, path, questions, answers)
       asker = questions ? TerminalAsker.new(input: @input, out: ui, answers:) : NoAsker.new(answers:)
-      Request.new(schema, asker).read(read_file(path)) { report(ui, _1) }
+      Request.new(schema, asker).read(NLtoYAML.read_file(path)) { report(ui, _1) }
     end
 
     def convert_parser(options)
@@ -181,6 +198,9 @@ module NLtoYAML
       return error(USAGE) unless out && extra.empty?
       return error("#{out} should end in .rb") unless File.extname(out) == ".rb"
 
+      twice = named_twice([path], [out])
+      return error(twice) if twice
+
       schema = load_schema(path, @out) or return 1
       describe(schema)
       return error("Cancelled.") if File.exist?(out) && !yes && !confirm?(@out, "\nOverwrite #{out}? [y/N] ")
@@ -189,7 +209,7 @@ module NLtoYAML
     end
 
     def load_schema(path, ui)
-      text = read_file(path)
+      text = NLtoYAML.read_file(path)
       return SettingsFile.load(path) if File.extname(path) == ".rb"
 
       definitions = Definitions.new(text)
@@ -198,12 +218,6 @@ module NLtoYAML
 
       error("\n#{definitions.problems.size} definition(s) not understood.")
       nil
-    end
-
-    def read_file(path)
-      raise Error, "No such file: #{path}" unless path && File.file?(path)
-
-      File.read(path, encoding: "UTF-8")
     end
 
     def report(ui, result)
@@ -243,19 +257,24 @@ module NLtoYAML
     end
 
     def describe(schema)
-      schema.settings.each { describe_setting(_1) }
+      schema.settings.each { describe_setting(_1, schema) }
       schema.shared_values.each do |value, a, b|
         @out.puts %(  "#{value}" fits both #{a.label} and #{b.label}: you'll be asked when it's unclear)
       end
     end
 
-    def describe_setting(s)
+    def describe_setting(s, schema)
       allowed = s.quoted? ? "any text in quotes" : s.choices.map { with_synonyms(s, _1) }.join(", ")
       @out.puts "  #{s.key}: #{allowed}#{" (shades allowed)" if s.qualifiers}#{" (any number of them)" if s.many?}"
       @out.puts "    named by: #{s.names.join(", ")}"
-      @out.puts "    only when #{s.owner.first} is #{s.owner.last}" if s.only
-      s.never&.each { |key, values| @out.puts "    not when #{key} is #{values.join(" or ")}" }
+      describe_limits(s, schema)
       @out.puts "    by default: #{Array(s.default).join(", ")}" unless s.default.nil?
+    end
+
+    def describe_limits(s, schema)
+      owner, value = s.owner
+      @out.puts "    only when #{owner} #{schema[owner].many? ? "includes" : "is"} #{value}" if owner
+      s.never&.each { |key, values| @out.puts "    not when #{key} is #{values.join(" or ")}" }
     end
 
     def with_synonyms(setting, choice)
