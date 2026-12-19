@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - `rake build` and `rake release` (Bundler's gem tasks).
 - `define` writes shorter settings files: `shades: true` instead of a `shaded(...)` pattern, and
