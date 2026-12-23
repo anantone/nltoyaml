@@ -94,9 +94,9 @@ module NLtoYAML
 
     # The words after the name of a setting, up to the end of the clause: its text, if it's
     # written without quotes.
-    def words_after(s)
+    def words_after(s, text = @plain)
       mention = mention_of(s) or return
-      rest = @plain[mention.stop..]
+      rest = text[mention.stop..]
       rest = rest.sub(COPULA, "") while rest.match?(COPULA)
       guess = rest[TEXT].sub(/\s+(?:and|but|or|with|for)\s.*\z/i, "")
       guess = guess.gsub(/\A['‘’"“”«»\s]+|['‘’"“”«»\s]+\z/, "")
@@ -104,15 +104,18 @@ module NLtoYAML
     end
 
     # The word meant as a value that isn't one: first where values sit, after a "be" verb or a
-    # colon ("The colour of the theme should be teal"), else next to the setting's name.
+    # colon ("The colour of the theme should be teal"), else next to the setting's name. Its own
+    # values aren't such words: one is in the sentence when it went to another setting, or when
+    # it's part of a longer value, like the white of "white on black" stripes.
     def unknown_word(s)
       mention = mention_of(s) or return
-      spot = @plain[mention.stop..][VALUE_SPOT, 1]
+      text = without(s.find(@plain))
+      spot = text[mention.stop..][VALUE_SPOT, 1]
       found = spot&.scan(WORD)&.find { value_word?(_1) }
       return found if found
 
-      before = @plain[0...mention.at].scan(WORD).reverse.find { !ARTICLES.include?(_1.downcase) }
-      words = words_after(s).to_s.scan(WORD)
+      before = text[0...mention.at].scan(WORD).reverse.find { !ARTICLES.include?(_1.downcase) }
+      words = words_after(s, text).to_s.scan(WORD)
       words << before if before && !@schema.filler.include?(before.downcase)
       words.find { value_word?(_1) }
     end
@@ -124,7 +127,7 @@ module NLtoYAML
       @hits = values_found
       @said = unshadowed(@schema.mentions(@plain)).reject { in_address?(_1.at, _1.stop) }
       @named = @said.flat_map(&:settings).uniq
-      @hits = @hits.reject { |s, hit| negation?(hit) && !@named.include?(s) }
+      @hits = longest(@hits.reject { |s, hit| part_of_name?(hit) || (negation?(hit) && !@named.include?(s)) })
       @negated = negations
     end
 
@@ -144,21 +147,42 @@ module NLtoYAML
 
     # Names inside a value of another setting aren't mentions: in "a tree with leaves", "with
     # leaves" is a state, and doesn't name the leaves.
-    def unshadowed(mentions)
-      spans = @hits.map { |_, hit| hit.at...hit.stop }
-      mentions.reject do |m|
-        spans.any? { |span| span.begin <= m.at && m.stop <= span.end && (span.begin...span.end) != (m.at...m.stop) }
+    def unshadowed(mentions) = mentions.reject { |m| @hits.any? { |_, hit| inside?(m, hit) } }
+
+    # A value inside a longer name isn't one: in "The text colour is navy.", the format isn't text.
+    def part_of_name?(hit) = @said.any? { inside?(hit, _1) }
+
+    # A value inside a longer value of another setting isn't read: stripes that are "white on
+    # black" don't make the theme black. The longer one gives way when the sentence names only
+    # the setting of a shorter one, as in "The theme is white on black."
+    def longest(hits)
+      by_length = hits.sort_by.with_index { |(_, hit), i| [hit.at - hit.stop, i] }
+      by_length.each_with_object(hits.dup) do |(s, hit), kept|
+        inside = kept.select { |_, h| inside?(h, hit) }
+        about_shorter = !@named.include?(s) && inside.any? { @named.include?(_1.first) }
+        kept.replace(kept - (about_shorter ? [[s, hit]] : inside))
       end
     end
 
+    # The sentence with spaces in place of these values.
+    def without(hits)
+      hits.each_with_object(@plain.dup) { |hit, text| text[hit.at...hit.stop] = " " * (hit.stop - hit.at) }
+    end
+
+    # Whether a name or a value takes part of the place of another one, and not all of it.
+    def inside?(inner, outer)
+      outer.at <= inner.at && inner.stop <= outer.stop && inner.stop - inner.at < outer.stop - outer.at
+    end
+
     # What each negation covers, up to the end of its clause. A negation that's a value itself,
-    # like "none" for a border that's named, isn't one.
+    # like "none" for a border that's named, isn't one, nor is the "not" of a name like "do not
+    # disturb mode".
     def negations
       ends = clause_starts
       @plain.to_enum(:scan, NEGATION).filter_map do
         m = Regexp.last_match
         next if in_address?(m.begin(0), m.end(0))
-        next if @hits.any? { |_, hit| hit.at <= m.begin(0) && m.end(0) <= hit.stop }
+        next if (@hits.map(&:last) + @said).any? { _1.at <= m.begin(0) && m.end(0) <= _1.stop }
 
         stop = [@plain.index(CLAUSE_END, m.end(0)), *ends.select { _1 >= m.end(0) }].compact.min
         m.begin(0)...(name_after(m.end(0))&.stop || stop || @plain.size)

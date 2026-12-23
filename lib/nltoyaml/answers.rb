@@ -38,6 +38,9 @@ module NLtoYAML
       (@entries[sentence] ||= {})[prompt] = Entry.new(nil, choices, rejected)
     end
 
+    # @return [Boolean] true if the question was left open in this run with a saved answer that didn't fit
+    def rejected?(sentence, prompt) = !@entries.dig(sentence, prompt)&.rejected.nil?
+
     # @return [Integer] how many questions were left open in this run
     def open_count = @entries.values.sum { |questions| questions.values.count { _1.answer.nil? } }
 
@@ -53,8 +56,8 @@ module NLtoYAML
     def to_s
       lines = ["# Answers to nltoyaml's questions, by sentence."]
       if open_count.positive?
-        lines << "# Questions with no answer yet are waiting for one: write one of the choices, or its"
-        lines << "# number, after the colon. Then run the same nltoyaml command again."
+        lines << "# Questions with no answer yet are waiting for one: write one of the choices, or the"
+        lines << "# number or letter before it, after the colon. Then run the same nltoyaml command again."
       end
       @entries.each do |sentence, questions|
         lines << "" << "#{scalar(sentence)}:"
@@ -92,8 +95,8 @@ module NLtoYAML
       notes << "  # #{scalar(entry.rejected)} isn't one of the choices." unless entry.rejected.nil?
       if entry.choices
         notes << "  # Choices:"
-        entry.choices.each.with_index(1) do |choice, i|
-          notes << "  #   #{i}) #{choice}#{" (or write the text itself as the answer)" if choice == TYPE_IT}"
+        NLtoYAML.marks(entry.choices).zip(entry.choices) do |mark, choice|
+          notes << "  #   #{mark}) #{choice}#{" (or write the text itself as the answer)" if choice == TYPE_IT}"
         end
       else
         notes << "  # Type the answer."

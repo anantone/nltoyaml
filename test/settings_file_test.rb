@@ -35,6 +35,25 @@ class SettingsFileTest < Minitest::Test
     end
   end
 
+  def test_a_name_keeps_its_hyphens_and_other_marks
+    schema = NLtoYAML::Definitions.new(<<~MD).schema
+      - The e-mail format can be HTML or plain text.
+      - The node.js version can be 18, 20 or 22.
+      - A pet can be a sea-horse or a cat.
+      - A sea-horse's e-tag can be "x-1" or "x-2".
+    MD
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "settings.rb")
+      File.write(path, NLtoYAML::Writer.ruby(schema))
+      again = NLtoYAML.load(path)
+      assert_equal ["e-mail format", "node.js version", "pet", "sea-horse's e-tag"], again.settings.map(&:label)
+      assert_equal NLtoYAML::Guide.markdown(schema), NLtoYAML::Guide.markdown(again)
+
+      File.write(path, %(SETTINGS = { "theme_colour" => { names: %w[theme_colour colour], values: %w[red] } }\n))
+      assert_equal "theme colour", NLtoYAML.load(path)["theme_colour"].phrase
+    end
+  end
+
   def test_names_from_definitions_are_never_run_as_code
     Dir.mktmpdir do |dir|
       marker = File.join(dir, "ran")

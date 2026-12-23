@@ -195,6 +195,21 @@ class CLITest < Minitest::Test
     end
   end
 
+  def test_choices_that_start_with_a_number_have_letters
+    Dir.mktmpdir do |dir|
+      definitions = File.join(dir, "definitions.md")
+      request = File.join(dir, "request.md")
+      File.write(definitions, "- The columns can be 2, 3 or 4.\n- The theme can be green or red.\n")
+      File.write(request, "The columns are 7. The theme is gren. Now 4 columns.\n")
+      status, out, err = run_cli(definitions, request, "-y", "-o", "-", input: "1\nb\n1\n3\nb\n")
+      assert_equal [0, "---\ncolumns: 3\ntheme: green\n"], [status, out]
+      assert_includes err, "     a) 2\n     b) 3\n     c) 4\n     d) leave it out\n   > 1\n"
+      assert_includes err, "   > 1\n   Type a letter from a to d.\n   > b\n"
+      assert_includes err, "     1) green\n     2) another theme\n     3) leave it out\n   > 1\n"
+      assert_includes err, "     a) 4 (new)\n     b) 3 (earlier)\n   > 3\n   Type a letter from a to b.\n   > b\n"
+    end
+  end
+
   def test_what_was_skipped_implied_or_shared_is_said
     Dir.mktmpdir do |dir|
       request = File.join(dir, "request.md")

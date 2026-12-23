@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-23)
 
 - In the YAML, a setting whose values are all numbers gets a number (`columns: 2`, not `columns:
   '2'`), and one whose values are true and false gets true or false. Other values stay text, like
@@ -29,6 +29,17 @@
   - A number like 1.5, 3.10, 9:00 or 16:9 is one word: "The line height is 1.5." also set 5
     columns, and "The margin is 10.5." was read as 10. One that isn't a value is asked about
     whole.
+  - A value inside a longer value of another setting isn't read: with stripes that can be "white
+    on black", "The stripes are white on black." also made the theme black, and "Not white on
+    black." turned down a white theme and a black one. The shorter value is the one read when
+    the sentence names its setting and not the other's: with a mood that can be dark green,
+    "The theme is dark green." gives a green theme and no mood.
+  - A value inside a longer name isn't read either: with a format that can be HTML or text, "The
+    text colour is navy." also set the format to text.
+  - A negation inside a name isn't one: "The do not disturb mode is on." turned it off.
+  - The question about a setting left without a value doesn't call one of its own values
+    unknown, as in `I don't know "white". Which background colour did you mean?`, and after
+    "not 1.5" it lists every other value, not only those that look like 1.5.
   - Any kind of space goes between words, like the no-break spaces of pasted text.
   - The values of a list, and the questions, follow the order of the sentence.
 - Markdown:
@@ -37,11 +48,63 @@
     separates: neither is skipped any more.
   - Any line break ends a line (a lone carriage return, a vertical tab from a word processor),
     and soft hyphens and zero-width spaces no longer split a word.
+- Questions: where a choice starts with a number, the choices have letters instead of numbers
+  (`a) 2`, `b) 3`), on the terminal and in an answers file. At "1) 2", "2) 3", typing 2 gave
+  the value 2, not the second choice, and at "1) 2 (new)", "2) 3 (earlier)" it gave 3. A number
+  now only stands for itself: to keep the earlier of two numbers in an answers file, write `b`,
+  not `2`.
+- Answers: an answer that is neither choice of the question about which value to keep leaves
+  it open, like any other question. It was replaced by the later value without a word.
 - Definitions:
   - A colon can come before the values: "The size can be: small, medium or large."
   - "Several of", "some of" and "many of" are read like "any of": "The sizes can be several of
     10, 20 or 30." gave a first value "of 10". They also follow "is" or "are", like "one or more
     of", and a colon after them keeps the list: "can be any of: …".
+  - "Any combination of", "more than one of" and "at least one of" are read like "any of" too.
+    Before a colon, "multiple", "more than one" and "at least one" are read like "several":
+    "multiple powers: fire or air".
+  - "A pizza can have several toppings: cheese, ham or olives." gives a setting called
+    "toppings", like "A pizza's toppings can be any of …", whatever the pizza is. It gave one
+    called "pizza" unless pizza was a value of another setting. A word that names nothing keeps
+    the sentence about its subject: "The size can have several values: small or large."
+  - "A pizza can have a thin crust or a thick crust." gives a setting called "crust" that can be
+    thin or thick, like "A pizza's crust can be thin or thick.", when the pizza is neither a
+    setting nor a value. It gave a setting called "pizza" with the values "thin crust" and
+    "thick crust": "The crust should be thick." found nothing, and a second sentence about what
+    the pizza can have was refused. An app that read `pizza: thin crust` now gets `crust: thin`.
+    The sentence is read as before when the values don't all end with the same word, when
+    there's only one and no other sentence about the pizza's crust, when the pizza or the crust
+    is already a setting or a value in the definitions, or when another sentence uses a value
+    as it's written ("A thick crust can have …", "Deep pan means thick crust.", "By default, the
+    pizza is thin crust."). As with "A pizza's crust", only one such thing is accepted: "A drink
+    can have a small size or a large size." beside it is refused.
+  - A sentence about a part is read after the one that says what it belongs to, wherever it is
+    in the definitions. "The crust's edge can be soft or hard." before "A pizza's crust can be
+    thin or thick." was refused, and "Ham can have a light smoke or a strong smoke." before "A
+    pizza's toppings can be any of cheese, ham or olives." gave a setting called "ham".
+  - A sentence whose subject is a value of another setting is about that value wherever it is,
+    so a setting can't have the name of a value. "The light can be on or off." made a setting
+    of its own before "A page's mode can be depth or light.", and was refused after it. It's
+    refused in both places, and the message says what to do for a setting of its own: give it
+    a name that isn't a value, like "the room light". The same goes for the words that "a forked
+    tongue or a normal tongue" turns into values: "The normal can be big or small." made a
+    setting. Two sentences that lean on each other, each about a value or a part the other one
+    gives, are still read in the order they're written.
+  - A value in quotes is kept as it's written, and the article before it isn't a value: `The
+    title can be a "big one" or "The Works".` gave "a", "big one" and "Works". After "can be
+    either" or "one of", the article isn't part of the first value: "The size can be either a
+    small or a large." gave "a small".
+  - A part named in the other number is the same setting: after "A tree's leaves can be green
+    or red.", "A tree's leaf can also be yellow." made a second setting called "leaf". Without
+    "also", it's refused like any second "can be".
+  - An owner in the plural keeps its s: "The glasses' colour", "The boxes' lid" and "The boss'
+    office" were read as a glasse's, a boxe's and a bo's, so "A box's size can be small or
+    large." beside "The boxes' lid can be flat or round." was refused, and "The leaves' veins"
+    made the settings about "a leave".
+  - A setting isn't named by its last word when that word is a value of another setting, nor by
+    a plural or singular that is one: with a mode that can be light, "The mode is light." asked
+    which background light. Such a setting goes by its whole name, in requests and in "By
+    default, the background light is on."
   - A word like "many" or "several" can be a value itself: "The count can be many or few."
   - A value keeps the colon inside it: "The ratio can be 16:9 or 4:3." gave "9" and "4:3". The
     colon after the name of a list needs its space: "several powers: fire or air".
@@ -56,12 +119,14 @@
     value, a list as the default of a setting that takes one value, `only:` or `never:` about
     the setting itself, a key given twice, and an empty key, name or value.
   - The default of a setting that takes several values is always a list.
+  - A setting keeps the hyphens and other marks of its name in questions and in the guide: from
+    a file written by `define`, "e-mail format" was shown as "e mail format".
 - The guide's example leaves out a sentence that wouldn't read back as what it says, and keeps
   the others.
 - An answers file can start with `---`.
 - `Schema.new` refuses two settings with the same key.
 
-## 0.4.0
+## 0.4.0 (2026-12-19)
 
 - Reading requests:
   - A text without quotes is asked about first, and its words aren't read as anything else: "The
@@ -110,7 +175,7 @@
 - `Setting#plural?`.
 - Changelog and issues links in the gemspec.
 
-## 0.3.0
+## 0.3.0 (2026-12-19)
 
 - `rake build` and `rake release` (Bundler's gem tasks).
 - `define` writes shorter settings files: `shades: true` instead of a `shaded(...)` pattern, and
@@ -118,7 +183,7 @@
 - `Reader::Result` takes keyword arguments (`Result.new(sentence:, settings:, …)`); reading its fields
   is unchanged.
 
-## 0.2.1
+## 0.2.1 (2026-12-19)
 
 - Fixed: an unknown value is looked for where values sit, after "be" or a colon. In "The colour
   of the theme should be gren", the question was about "theme"; now it's about "gren", and green
@@ -126,7 +191,7 @@
 - `nltoyaml -h` uses the README's words: DEFINITIONS, not SCHEMA.
 - The Gemfile has the tools for working on the gem: YARD (with kramdown), RuboCop.
 
-## 0.2.0
+## 0.2.0 (2026-12-18)
 
 - For collecting requests from several people:
   - `nltoyaml guide DEFINITIONS` prints a guide for the people who write requests, with an
@@ -165,7 +230,7 @@
 - API docs with YARD.
 - Homepage and source code links in the gemspec.
 
-## 0.1.0
+## 0.1.0 (2026-12-18)
 
 - First version, MIT license.
 - Definitions in plain English (.md) or a ready settings file (.rb).

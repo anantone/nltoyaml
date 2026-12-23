@@ -313,6 +313,20 @@ class ReaderTest < Minitest::Test
     assert_reads newsletter, "A never-ending weekly newsletter.", { "frequency" => "weekly" }, asked: []
   end
 
+  def test_a_negation_inside_a_name_is_not_one
+    schema = NLtoYAML::Definitions.new(<<~MD).schema
+      - The do not disturb mode can be on or off.
+      - The no smoking area can be the terrace, the garden or the roof.
+      - The theme can be green, red or blue.
+    MD
+    assert_reads schema, "The do not disturb mode is on.", { "do_not_disturb_mode" => "on" }, asked: []
+    assert_reads schema, "A green theme, and the do not disturb mode is off.",
+                 { "do_not_disturb_mode" => "off", "theme" => "green" }, asked: []
+    assert_reads schema, "The no smoking area is the terrace, not the roof.", { "no_smoking_area" => "terrace" },
+                 asked: []
+    assert_reads schema, "The do not disturb mode is not on.", { "do_not_disturb_mode" => "off" }, asked: []
+  end
+
   def test_any_kind_of_space_goes_between_words
     tree = NLtoYAML.load(File.join(EXAMPLES, "tree/definitions.md"))
     assert_reads tree, "A tree with\u00A0leaves.", { "state" => "with leaves" }, asked: []
@@ -395,7 +409,81 @@ class ReaderTest < Minitest::Test
                  asked: [%(I don't know "9:15". Which start did you mean?)]
   end
 
+  def test_a_value_inside_a_longer_value_of_another_setting_is_not_read
+    assert_reads zebra, "The stripes are white on black.", { "stripes" => "white on black" }, asked: []
+    assert_reads zebra, "White on black.", { "stripes" => "white on black" }, asked: []
+    assert_reads zebra, "The theme is green and the stripes are white on black.",
+                 { "theme" => "green", "stripes" => "white on black" }, asked: []
+    assert_reads zebra, "I want black on white stripes and a black theme.",
+                 { "theme" => "black", "stripes" => "black on white" }, asked: []
+    assert_reads zebra, "A dark green mood.", { "mood" => "dark green" }, asked: []
+    assert_reads zebra, "Not white on black.", { "stripes" => "black on white" }, asked: []
+  end
+
+  def test_the_shorter_value_is_read_when_only_its_setting_is_named
+    assert_reads zebra, "The theme is dark green.", { "theme" => "green" }, asked: []
+    assert_reads zebra, "The theme is white on black.", { "theme" => "white" }, "white",
+                 asked: ["Which theme did you mean?"]
+  end
+
+  def test_a_value_inside_a_longer_name_is_not_read
+    schema = NLtoYAML::Definitions.new(<<~MD).schema
+      - The format can be HTML or text.
+      - The text colour can be navy or black.
+      - The mode can be dark or light.
+      - The dark mode can be on or off.
+      - The plain text font can be plain or fancy.
+    MD
+    assert_reads schema, "The text colour is navy.", { "text_colour" => "navy" }, asked: []
+    assert_reads schema, "A navy text colour, in HTML.", { "format" => "HTML", "text_colour" => "navy" }, asked: []
+    assert_reads schema, "The text colour is black, as text.", { "format" => "text", "text_colour" => "black" },
+                 asked: []
+    assert_reads schema, "The dark mode is off and the mode is light.", { "mode" => "light", "dark_mode" => "off" },
+                 asked: []
+    assert_reads schema, "The plain text font is fancy.", { "plain_text_font" => "fancy" }, asked: []
+  end
+
+  def test_a_value_is_not_taken_for_the_name_of_another_setting
+    schema = NLtoYAML::Definitions.new(<<~MD).schema
+      - The mode can be depth or light.
+      - The background light can be on or off.
+      - The plan can be power or eco.
+      - A unicorn's powers can be any of fire or air.
+    MD
+    assert_reads schema, "The mode is light.", { "mode" => "light" }, asked: []
+    assert_reads schema, "The plan is power.", { "plan" => "power" }, asked: []
+    assert_reads schema, "Light mode, the background light off, fire powers.",
+                 { "mode" => "light", "background_light" => "off", "powers" => ["fire"] }, asked: []
+  end
+
+  def test_a_word_of_one_of_its_own_values_is_not_unknown
+    assert_reads zebra, "The theme and the stripes: white on black.",
+                 { "theme" => "green", "stripes" => "white on black" }, "green", asked: ["Which theme did you mean?"]
+    assert_reads colours, "The background colour and the text colour are white.",
+                 { "background_colour" => "grey", "text_colour" => "white" }, "grey",
+                 asked: ["Which background colour did you mean?"]
+  end
+
+  def test_what_a_thing_has_is_read_with_or_without_the_word_for_it
+    pizza = NLtoYAML::Definitions.new(<<~MD).schema
+      - A pizza can have a thin crust or a thick crust.
+      - A pizza can have a small size or a large size.
+    MD
+    assert_reads pizza, "The crust should be thick.", { "crust" => "thick" }, asked: []
+    assert_reads pizza, "A large pizza with a thin crust.", { "crust" => "thin", "size" => "large" }, asked: []
+    assert_reads pizza, "Thick and small, please.", { "crust" => "thick", "size" => "small" }, asked: []
+    assert_reads pizza, "I'd like a pizza.", {}, asked: []
+  end
+
   private
+
+  def zebra
+    @zebra ||= NLtoYAML::Definitions.new(<<~MD).schema
+      - The theme can be black, white or green.
+      - The stripes can be "white on black" or "black on white".
+      - The mood can be dark green, light blue or calm.
+    MD
+  end
 
   def numbers
     @numbers ||= NLtoYAML::Definitions.new(<<~MD).schema

@@ -119,6 +119,18 @@ module NLtoYAML
     words.size < 2 ? words.join : "#{words[0..-2].join(", ")} #{last} #{words.last}"
   end
 
+  # @private
+  # The text as it goes in a YAML key: "e-mail format" gives "e_mail_format".
+  def self.keyword(text) = text.gsub(/[^\p{Word}]+/, "_")
+
+  # @private
+  # What each choice of a question is picked by: numbers, or letters when a choice starts with a
+  # number, so that a number typed never stands for a place in the list.
+  def self.marks(choices)
+    first = choices.any? { _1.match?(/\A"?-?\d/) } ? "a" : "1"
+    (first..).first(choices.size)
+  end
+
   # Loads plain-English definitions (.md) or a ready settings file (.rb).
   #
   # @param path [String]

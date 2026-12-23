@@ -42,9 +42,15 @@ module NLtoYAML
     end
 
     # Notes the answer taken by default for a question that had none, so it's saved as an answer
-    # that can be changed, not as an open question.
+    # that can be changed, not as an open question. A saved answer that fits no choice isn't
+    # replaced: the question stays open.
+    #
+    # @return [String, false] the answer noted, or false if the question stays open
     def settled(sentence, prompt, answer)
+      return false if @answers&.rejected?(sentence, prompt)
+
       @answers&.remember(sentence, prompt, answer)
+      answer
     end
 
     private
@@ -60,13 +66,12 @@ module NLtoYAML
       index
     end
 
-    # @return [Integer, nil] the option an answer names, by its text (in any case) or its number
+    # @return [Integer, nil] the option an answer names, by its text (in any case) or by the
+    #   number or letter it's shown with
     def pick(options, answer)
       text = NLtoYAML.normalize(answer.to_s.delete("\"“”"))
-      index = options.index { NLtoYAML.normalize(_1.delete("\"“”")) == text }
-      return index if index
-
-      text.to_i - 1 if text.match?(/\A\d+\z/) && text.to_i.between?(1, options.size)
+      options.index { NLtoYAML.normalize(_1.delete("\"“”")) == text } ||
+        NLtoYAML.marks(options).index(text.sub(/\A0+(?=\d)/, ""))
     end
   end
 
@@ -90,7 +95,8 @@ module NLtoYAML
         @out.puts "   > #{options[index]} (saved answer)"
         return index
       end
-      options.each_with_index { |option, i| @out.puts "     #{i + 1}) #{option}" }
+      marks = NLtoYAML.marks(options)
+      marks.zip(options) { |mark, option| @out.puts "     #{mark}) #{option}" }
       loop do
         @out.print "   > "
         answer = read_line or return nil
@@ -98,7 +104,7 @@ module NLtoYAML
           @answers&.remember(sentence, prompt, options[index])
           return index
         end
-        @out.puts "   Type a number from 1 to #{options.size}."
+        @out.puts "   Type a #{marks.first == "a" ? "letter" : "number"} from #{marks.first} to #{marks.last}."
       end
     end
 

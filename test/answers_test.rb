@@ -56,6 +56,28 @@ class AnswersTest < Minitest::Test
     end
   end
 
+  def test_an_answer_about_which_value_to_keep_that_fits_no_choice_stays_open
+    Dir.mktmpdir do |dir|
+      definitions = File.join(dir, "definitions.md")
+      File.write(definitions, "- The theme can be green, red or blue.\n- The columns can be 2, 3 or 4.\n")
+      request = File.join(dir, "request.md")
+      File.write(request, "Use a red theme with 3 columns.\nUse a blue theme.\nActually 2 columns.\n")
+      answers = File.join(dir, "answers.yml")
+      args = [definitions, request, "-n", "-y", "-a", answers, "-o", "-"]
+      assert_equal "---\ntheme: blue\ncolumns: 2\n", run_cli(*args)[1]
+      File.write(answers, File.read(answers).sub("blue (new)", "purple").sub("2 (new)", "2"))
+      status, out, err = run_cli(*args)
+      assert_equal [1, ""], [status, out]
+      assert_includes err, "2 sentence(s) still need an answer. Nothing saved."
+      text = File.read(answers)
+      assert_includes text, "  # purple isn't one of the choices.\n  # Choices:\n  #   1) blue (new)\n"
+      assert_includes text, "  # '2' isn't one of the choices.\n  # Choices:\n  #   a) 2 (new)\n  #   b) 3 (earlier)\n"
+      answer(answers, "The theme was red earlier.", "2")
+      answer(answers, "The columns were 3 earlier.", "b")
+      assert_equal "---\ntheme: red\ncolumns: 3\n", run_cli(*args)[1]
+    end
+  end
+
   def test_a_later_value_taken_by_default_is_saved_as_an_answer
     Dir.mktmpdir do |dir|
       request = File.join(dir, "request.md")
@@ -169,6 +191,35 @@ class AnswersTest < Minitest::Test
       answer(answers, "Type the title:", %("Leaf" and "Twig"))
       assert_equal %(---\ntitle: '"Leaf" and "Twig"'\n), run_cli(*args)[1]
     end
+  end
+
+  def test_choices_that_start_with_a_number_have_letters_in_the_file
+    Dir.mktmpdir do |dir|
+      definitions = File.join(dir, "definitions.md")
+      File.write(definitions, "- The columns can be 2, 3 or 4.\n- The year can be any text in quotes.\n")
+      request = File.join(dir, "request.md")
+      File.write(request, "The columns are 7. The year is 2026.\n")
+      answers = File.join(dir, "answers.yml")
+      args = [definitions, request, "-n", "-y", "-a", answers, "-o", "-"]
+      run_cli(*args)
+      assert_includes File.read(answers), "  #   a) 2\n  #   b) 3\n  #   c) 4\n  #   d) leave it out\n"
+      answer(answers, "Which columns did you mean?", "1")
+      answer(answers, %(Did you mean "2026"?), "2")
+      assert_equal 1, run_cli(*args).first
+      assert_includes File.read(answers), "  # '1' isn't one of the choices.\n"
+      answer(answers, "Which columns did you mean?", "b")
+      assert_equal "---\ncolumns: 3\nyear: '2'\n", run_cli(*args)[1]
+    end
+  end
+
+  def test_only_choices_that_start_with_a_number_get_letters
+    [%w[2 3 4], %w[-10 none], %w[1.5 big], %w[16:9 4:3], ["green", "2 (new)"], [%("2026"), "type it"]].each do |choices|
+      assert_equal %w[a b c].first(choices.size), NLtoYAML.marks(choices), choices.inspect
+    end
+    [%w[green red], ["columns: 2", "title"], %w[A4 A3], ["both", "ignore it"]].each do |choices|
+      assert_equal %w[1 2], NLtoYAML.marks(choices), choices.inspect
+    end
+    assert_equal %w[z aa ab], NLtoYAML.marks(("1".."28").to_a).last(3)
   end
 
   def test_a_file_can_start_like_any_yaml_file

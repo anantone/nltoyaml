@@ -85,6 +85,9 @@ nltoyaml asks, with numbered choices. Type a number, or the choice itself:
 Other questions you may get: which setting a quoted text is for, which value you meant when a
 sentence gives two, and which value to keep when a later sentence changes an earlier one.
 
+Where a choice starts with a number, the choices have letters instead (`a) 2`, `b) 3`), so that
+a number you type is never taken for a place in the list.
+
 To answer later, in a file, add `-n` (never ask) and `-a answers.yml`. Nothing is saved yet, and
 the questions are written to `answers.yml` with their choices:
 
@@ -101,10 +104,12 @@ Answers that may lead to a follow-up question are fine: the next run asks it, in
 - An answer is read as it's written, up to the end of the line. It needs no quotes, even if it's
   `yes`, a date, or a text with a colon or a `#` in it.
 - Where a choice is "type it", you can write the text itself as the answer.
+- An answer that is none of the choices isn't used: the question stays open, and the file says
+  so above it.
 - Answers stay in the file and are replayed on every run, so you're never asked twice. Only the
   answers used in the last run are kept.
 - When a later sentence changes a setting, the later value wins with `-n`. The file records that
-  as an answer you can change (to `2` for the earlier value).
+  as an answer you can change (to `2` for the earlier value, or `b` if the values are numbers).
 - Without `-a`, `-n` just lists the questions and exits with status 1.
 
 ## Collecting requests from several people
@@ -176,16 +181,22 @@ One setting per idea, one sentence per line. List items and plain paragraphs bot
 | | A tree's state can be with leaves (by default) or leafless. |
 | A setting of a setting | An animal's state is either living or dead. |
 | A setting of the thing itself | A tree's leaves can be green, orange or red. |
+| | A pizza can have several toppings: cheese, ham or olives. |
+| | A pizza can have a thin crust or a thick crust. |
 | A rule between settings | A leafless tree does not have leaves. / A bare tree has no leaves. |
 | A setting that belongs to one choice | A dragon can have a forked tongue or a normal tongue. |
 | | A unicorn can have several powers: fire, water, earth or air. |
 | | A zebra's stripes can be "white on black" or "black on white". |
 
 The YAML key is the setting's name with spaces turned into underscores (`theme_colour`). A setting
-is also named by its last word (`colour`), unless another setting shares that word. Plurals name
-the same setting ("powers", "power"). The order of the sentences doesn't matter. A colon can come
-before the values: "The size can be: small, medium or large." "Several of", "one or more of" and
-"any number of" say the same as "any of".
+is also named by its last word (`colour`), unless another setting shares that word or has it as
+a value. Plurals name the same setting ("powers", "power"), unless the word is a value of another
+one. The order of the sentences doesn't matter, except where it's said below. A colon can come
+before the values: "The size can be: small, medium or large." "Several of", "one or more of", "at
+least one of", "more than one of", "any number of" and "any combination of" say the same as "any
+of". Before a colon, "multiple", "more than one" and "at least one" say the same as "several":
+"multiple powers: fire or air". A value in quotes is kept as it's written, and the article before
+it isn't part of it: `a "big one" or "The Works"` gives "big one" and "The Works".
 
 In the YAML, a setting whose values are all numbers gets a number (`columns: 2`, `line_height:
 1.5`), and one whose values are true and false gets true or false. Any other value is text, in
@@ -195,12 +206,24 @@ back as it's written: 3.10 would become 3.1, and 007 would become 7. To let peop
 "off" for true and false, add "On means true." and "Off means false."
 
 In "By default, it is living.", "it" is the setting of the sentence before. A setting that already
-has values only gets more with "can also be": a second "can be" or "is either" is refused, to
-keep two different things apart (`check` says how to name the second one).
+has values only gets more with "can also be", which comes after the sentence that gives the first
+ones: a second "can be" or "is either" is refused, to keep two different things apart (`check`
+says how to name the second one).
 
 When a possessive names something that's neither a setting nor a value ("A tree's leaves"), the
 settings are about that thing, and the setting is an ordinary one (`leaves`). Only one such thing
-is accepted, so that a typo like "A tre's leaves" doesn't go unnoticed.
+is accepted, so that a typo like "A tre's leaves" doesn't go unnoticed. "A pizza can have several
+toppings: …" says the same as "A pizza's toppings can be any of …", unless the word before the
+colon names nothing, like "values" or "these".
+
+"A pizza can have a thin crust or a thick crust." says the same as "A pizza's crust can be thin or
+thick.": the word all the values end with names the setting, and the rest is the value (`crust:
+thin`). The sentence stays about the pizza, with its values whole (`pizza: thin crust`), when they
+don't all end with the same word ("a thin crust or extra cheese"), when there's only one value
+and no other sentence about the pizza's crust, or when something else in the definitions goes
+against it: the pizza or the crust is already a setting or a value there, or another sentence
+uses a value as it's written ("A thick crust can have …", "Deep pan means thick crust."). `check`
+shows which of the two you got.
 
 ### Rules between settings
 
@@ -245,6 +268,26 @@ like "A unicorn with a forked tongue.", gets a question: a unicorn without the t
 dragon with it. Two choices can each have a setting with the same name, like a dragon's tongue
 and a zebra's tongue.
 
+A sentence whose subject is a value of another setting is always about that choice, wherever the
+two sentences are. So a setting can't have the name of a value. With "The mode can be depth or
+light.", "The light can be on or off." would be about a light mode, without saying what of it can
+be on or off, and `check` refuses it:
+
+    ?? The light can be on or off.
+       "light" is a value of mode: say what these are, like "A light's … can be …". For a setting of its own, give it a name that isn't a value.
+
+If it is about the light mode, say what it has: "A light's glow can be on or off." gives `glow`
+under `light`. If it's a setting of its own, name it otherwise: "The room light can be on or
+off." A name can end with a value's word, and the setting then goes by its whole name. The same
+goes for the words that "a forked tongue or a normal tongue" turns into values, forked and normal.
+
+Apart from "it" and "can also be", the order only matters when two sentences lean on each other,
+each one about a value or a part that the other one gives. In "A tree's leaves can be green or
+red." and "The leaves' shape can be a tree or a heart.", the leaves could be the tree's, or the
+tree could be one of the shapes. Such sentences are read in the order they're written, and the
+first one says what the settings are about: here a tree, with leaves that have a shape. The other
+way round, the settings would be about leaves, and `leaves` would go under the shape `tree`.
+
 The choice can be one value of a list. With "The toppings can be any of cheese, ham or olives."
 and "Ham can have a light smoke or a strong smoke.", "Cheese and a strong smoke." adds ham to the
 toppings:
@@ -274,6 +317,10 @@ rest, so "I'd like a weekly newsletter that goes out on Friday mornings." is fin
 - Settings left out get their default, if they have one.
 - A number like 1.5, 9:00 or 16:9 is one word: `The line height is 1.5.` doesn't also set 5
   columns.
+- A value inside a longer value of another setting isn't read: with stripes that can be "white
+  on black", `The stripes are white on black.` doesn't also make the theme black. Nor is a value
+  or a "not" inside a setting's name: `The text colour is navy.` doesn't set the format to text,
+  and `The do not disturb mode is on.` turns it on.
 - Nothing is read inside a web or an email address: `See https://example.com/red.` sets nothing.
 - List items, paragraphs and several sentences per line all work. Headings, comments
   (`<!-- -->`) and fenced code blocks are skipped. Quote marks (`>`), bold, italics and links are

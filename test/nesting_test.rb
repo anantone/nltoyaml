@@ -34,7 +34,8 @@ class NestingTest < Minitest::Test
     MD
     assert_equal([
                    [%(Zebras can be "white with black stripes" or "black with white stripes".),
-                    %("zebra" is a value of animal: say what these are, like "A zebra's … can be …")],
+                    %("zebra" is a value of animal: say what these are, like "A zebra's … can be …". ) +
+                      "For a setting of its own, give it a name that isn't a value."],
                    ["An animal is either living or dead.",
                     %(animal already has values (dragon, unicorn or zebra). To add to them, say "can also be". ) +
                       %(For another setting, give it a name, like "The animal's size can be …".)],
@@ -42,7 +43,8 @@ class NestingTest < Minitest::Test
                    ["A phoenix's tail can be long or short.",
                     %(don't know what "phoenix" is: the settings are about a griffin)],
                    ["A dragon can have wings or claws.",
-                    %("dragon" is a value of animal: say what these are, like "A dragon's … can be …")]
+                    %("dragon" is a value of animal: say what these are, like "A dragon's … can be …". ) +
+                      "For a setting of its own, give it a name that isn't a value."]
                  ], definitions.problems.map { [_1.sentence, _1.message] })
   end
 

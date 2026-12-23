@@ -32,10 +32,12 @@ class GuideTest < Minitest::Test
   end
 
   def test_the_example_leaves_out_a_sentence_that_would_change_another
-    schema = NLtoYAML::Definitions.new("- The mode can be depth or light.\n- A light plan can be big or red.\n").schema
-    guide = NLtoYAML::Guide.markdown(schema)
+    settings = { "mode" => %w[depth light], "light" => %w[on off] }.map do |name, values|
+      NLtoYAML::Setting.new(key: name, phrase: name, names: [name], values: values.to_h { [_1, _1] })
+    end
+    guide = NLtoYAML::Guide.markdown(NLtoYAML::Schema.new(settings))
     assert_includes guide, "    The mode is depth.\n"
-    refute_includes guide, "The light plan is big."
+    refute_includes guide, "The light is on."
   end
 
   def test_a_name_that_ends_in_s_is_not_always_a_plural

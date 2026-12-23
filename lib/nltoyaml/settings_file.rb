@@ -67,11 +67,19 @@ module NLtoYAML
     def self.common_options(key, options)
       never = options[:never]
       never = never.transform_values { Array(_1) } if never.is_a?(Hash)
-      common = { key:, phrase: key.split(".").last.tr("_", " "), names: list(options[:names], key, "names"),
-                 say: options[:say], only: options[:only], default: options[:default], never: }
+      names = list(options[:names], key, "names")
+      common = { key:, phrase: phrase(key, names), names:, say: options[:say], only: options[:only],
+                 default: options[:default], never: }
       check(key, common)
       check_never(key, never)
       common
+    end
+
+    # The name used in messages: the one the key was made from, with its hyphens and other marks
+    # ("e-mail format" for e_mail_format), else the key with spaces.
+    def self.phrase(key, names)
+      last = key.split(".").last
+      names.find { _1 != last && NLtoYAML.keyword(_1) == last } || last.tr("_", " ")
     end
 
     def self.check(key, options)
@@ -103,7 +111,8 @@ module NLtoYAML
       raise Error, "#{key}: #{what} should be a list of words, like words(%w[red green])"
     end
 
-    private_class_method :setting, :check_key, :values, :common_options, :check, :check_say, :check_never, :list
+    private_class_method :setting, :check_key, :values, :common_options, :phrase, :check, :check_say, :check_never,
+                         :list
 
     # Turns the parsed file's plain values into Ruby values, without running anything.
     class Literals

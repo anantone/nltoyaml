@@ -3,7 +3,8 @@ module NLtoYAML
   class Reader
     Pick = Struct.new(:value, :phrase, :qualified, :quote)
     # A question left without an answer. Its choices are the possible answers, or nil when any
-    # text will do. An answer is one of the choices, or its number counting from 1.
+    # text will do. On the terminal and in an answers file, an answer is one of the choices, or
+    # the number or letter shown before it.
     Question = Struct.new(:prompt, :choices) do
       # @return [String] the prompt
       def to_s = prompt

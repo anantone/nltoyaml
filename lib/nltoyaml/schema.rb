@@ -115,11 +115,12 @@ module NLtoYAML
     end
 
     # "zebras" names what "zebra" names, and "power" what "powers" names, unless that's
-    # already the name of something else, or a filler word ("use" for "uses").
+    # already the name of something else, a filler word ("use" for "uses") or a value of
+    # another setting.
     def add_number_forms
       @owners.to_a.each do |name, owners|
         forms = [NLtoYAML.singular(name), NLtoYAML.plural(name)] - @filler
-        forms.each { @owners[_1] ||= owners }
+        forms.each { |form| @owners[form] ||= owners unless (settings - owners).any? { _1.whole?(form) } }
       end
     end
   end

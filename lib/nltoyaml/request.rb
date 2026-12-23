@@ -81,7 +81,7 @@ module NLtoYAML
     def merge_value(result, key, value)
       earlier = @values[key]
       changed = !earlier.nil? && earlier != value
-      if changed && keep_earlier?(result.sentence, key, earlier, value)
+      if changed && keep_earlier?(result, key, earlier, value)
         result.settings.delete(key)
         result.notes.delete(key)
         result.kept[key] = earlier
@@ -99,18 +99,20 @@ module NLtoYAML
       @values.delete(key) if @values[key].empty?
     end
 
-    def keep_earlier?(sentence, key, earlier, value)
+    def keep_earlier?(result, key, earlier, value)
       setting = @schema[key]
       show = ->(v) { setting.quoted? ? %("#{v}") : v }
       prompt = "The #{setting.label} #{setting.plural? ? "were" : "was"} #{show[earlier]} earlier. " \
                "Which one do you want?"
       options = ["#{show[value]} (new)", "#{show[earlier]} (earlier)"]
-      index = @asker.choose(sentence, prompt, options)
+      index = @asker.choose(result.sentence, prompt, options)
       return index == 1 if index
 
-      # No answer: the new value wins, and an asker that keeps answers can say so.
-      @asker.settled(sentence, prompt, options.first) if @asker.respond_to?(:settled)
-      false
+      # No answer: the new value wins, and an asker that keeps answers can say so. It says no when
+      # an answer was given that fits neither choice: the question stays open, with the earlier value.
+      open = @asker.respond_to?(:settled) && @asker.settled(result.sentence, prompt, options.first) == false
+      result.problems << Reader::Question.new(prompt, options) if open
+      open
     end
 
     # Once every sentence is read: makes the choices that the settings given belong to, fills in
