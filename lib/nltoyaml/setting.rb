@@ -18,11 +18,11 @@ module NLtoYAML
     attr_accessor :many
     # @return [String, Array<String>, nil] the value used when a request doesn't mention it
     attr_accessor :default
-    # @return [Hash{String => String}, nil] the choice it belongs to, like {"animal" => "dragon"}:
+    # @return [Hash{String => String}, nil] the choice it belongs to, like `{"animal" => "dragon"}`:
     #   it's only set when that setting has that value
     attr_accessor :only
     # @return [Hash{String => Array<String>}, nil] values of other settings it can't go with, like
-    #   {"state" => ["leafless"]}: leaves aren't set for a leafless tree
+    #   `{"state" => ["leafless"]}`: leaves aren't set for a leafless tree
     attr_accessor :never
     # Set to true if it takes any text in quotes instead of values (see {#quoted?}).
     attr_writer :quoted
@@ -81,14 +81,25 @@ module NLtoYAML
     def describe(value) = format(say_template, value.is_a?(Array) ? NLtoYAML.listing(value, "and") : value)
 
     # @private
+    # The value as it goes in the YAML: a number when every value of the setting is one
+    # (columns: 2), true or false when those are its values, and the text as it is otherwise.
+    def typed(value)
+      return value.map { typed(_1) } if value.is_a?(Array)
+
+      found = type && send(type, value)
+      found.nil? ? value : found
+    end
+
+    # @private
     def compile(filler)
       return self if quoted?
-      raise Error, "#{key} has no values" if @values.empty?
 
+      check_values
+      @default = Array(@default) if many? && !@default.nil?
       skip = (filler + names.flat_map(&:split)).uniq.map { Regexp.escape(_1) }.join("|")
-      qualifier = qualifiers ? "(?<qualifier>(?<!['’])(?:(?!(?:#{skip})[\\s-])\\w+[\\s-]+)+?)??" : ""
+      qualifier = qualifiers ? "(?<qualifier>(?<!['’])(?:(?!(?:#{skip})[\\s-])[[:word:]]+[\\s-]+)+?)??" : ""
       alts = NLtoYAML.alternatives(@values.keys.sort_by { -_1.length })
-      @pattern = Regexp.new("(?<![\\w-])#{qualifier}(?<value>#{alts})(?![\\w-])", Regexp::IGNORECASE)
+      @pattern = Regexp.new(NLtoYAML.whole("#{qualifier}(?<value>#{alts})"), Regexp::IGNORECASE)
       @whole = Regexp.new("\\A(?:#{@pattern.source})\\z", Regexp::IGNORECASE)
       @folded = @values.transform_keys { NLtoYAML.fold(_1) }
       self
@@ -107,5 +118,25 @@ module NLtoYAML
 
     # @private
     def whole?(text) = !quoted? && text.match?(@whole)
+
+    private
+
+    # What the values are written as in the YAML, when it isn't text.
+    def type = %i[number truth].find { |as| !quoted? && choices.all? { !send(as, _1).nil? } }
+
+    # The number a word is when it's written the plain way, like 2, -3 or 1.5. It has to read back
+    # as it's written: 3.10 would become 3.1 and 007 would become 7, so they stay text.
+    def number(word)
+      [Integer(word, 10, exception: false), Float(word, exception: false)].compact.find { _1.to_s == word }
+    end
+
+    def truth(word) = { "true" => true, "false" => false }[word.to_s.downcase]
+
+    def check_values
+      raise Error, "#{key} has no values" if @values.empty?
+      return unless @values.any? { |word, value| NLtoYAML.normalize(word).empty? || value.to_s.empty? }
+
+      raise Error, "#{key}: a value can't be empty"
+    end
   end
 end

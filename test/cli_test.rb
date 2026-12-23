@@ -54,6 +54,22 @@ class CLITest < Minitest::Test
     assert_includes err, "The site theme will be green."
   end
 
+  def test_numbers_and_true_or_false_are_saved_as_such
+    Dir.mktmpdir do |dir|
+      definitions = File.join(dir, "definitions.md")
+      request = File.join(dir, "request.md")
+      File.write(definitions, <<~MD)
+        - The columns can be 1, 2 or 3.
+        - The cache can be true or false.
+        - The year can be any text in quotes.
+      MD
+      File.write(request, %(I want 2 columns. The cache is true. The year is "2026".\n))
+      status, out, = run_cli(definitions, request, "-y", "-o", "-")
+      assert_equal 0, status
+      assert_equal "---\ncolumns: 2\ncache: true\nyear: '2026'\n", out
+    end
+  end
+
   def test_cancel_saves_nothing
     Dir.mktmpdir do |dir|
       saved = File.join(dir, "config.yml")

@@ -155,6 +155,53 @@ class SettingsFileTest < Minitest::Test
     end
   end
 
+  def test_slips_in_a_file_edited_by_hand_are_reported
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "settings.rb")
+      size = "names: words(%w[size]), values: words(%w[big small])"
+      {
+        %("size" => { #{size}, defualt: "big" }) => "size: defualt isn't an option (names, values, synonyms,",
+        %("size" => { #{size}, synonyms: { "large" => "bgi" } }) =>
+          "size: the synonym large should stand for one of the values, not bgi",
+        %("size" => { #{size}, default: %w[big small] }) => "size: it takes one value, so its default can't be a list",
+        %("size" => { #{size}, never: { "size" => "big" } }) =>
+          "size: only and never are about other settings, not about itself",
+        %("size" => { #{size} }, "size" => { #{size} }) => "settings.rb:1: size is there twice",
+        %("size" => { names: words(["size", ""]), values: words(%w[big]) }) => "size: a name can't be empty",
+        %("size" => { names: words(%w[size]), values: words(["big", " "]) }) => "size: a value can't be empty",
+        %("" => { #{size} }) => %("" can't be a key: it needs a name),
+        %("size..depth" => { #{size} }) => %("size..depth" can't be a key: it needs a name)
+      }.each do |setting, message|
+        File.write(path, "SETTINGS = { #{setting} }\n")
+        error = assert_raises(NLtoYAML::Error, setting) { NLtoYAML.load(path) }
+        assert_includes error.message, message
+      end
+    end
+  end
+
+  def test_a_file_edited_by_hand_is_read_as_it_is_meant
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "settings.rb")
+      File.write(path, <<~RUBY)
+        SETTINGS = {
+          "columns" => { "names" => %w[columns], "values" => [1, 2, 3], default: 2, shades: false },
+          "format" => { names: %w[format], values: %w[HTML text], synonyms: { "web" => "html" }, shades: nil },
+          "toppings" => { names: %w[toppings], values: %w[cheese ham], many: true, default: "cheese", shades: true }
+        }
+      RUBY
+      columns, format, toppings = NLtoYAML.load(path).settings
+      assert_equal [%w[1 2 3], "2", false], [columns.choices, columns.default, columns.qualifiers]
+      assert_equal [{ "html" => "HTML", "text" => "text", "web" => "HTML" }, false], [format.values, format.qualifiers]
+      assert_equal [["cheese"], true], [toppings.default, toppings.qualifiers]
+    end
+  end
+
+  def test_two_settings_cannot_have_the_same_key
+    twice = Array.new(2) { NLtoYAML::Setting.new(key: "size", phrase: "size", names: ["size"], quoted: true) }
+    error = assert_raises(NLtoYAML::Error) { NLtoYAML::Schema.new(twice) }
+    assert_equal "two settings have the key size", error.message
+  end
+
   def test_files_that_are_missing_or_not_text_are_reported
     assert_equal "No such file: nowhere.rb", assert_raises(NLtoYAML::Error) { NLtoYAML.load("nowhere.rb") }.message
     assert_equal "No such file: nowhere.md", assert_raises(NLtoYAML::Error) { NLtoYAML.load("nowhere.md") }.message

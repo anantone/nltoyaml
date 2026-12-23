@@ -18,26 +18,42 @@ module NLtoYAML
            .map(&:freeze).freeze
   ARTICLES = %w[a an the].freeze
   QUOTED = /"([^"]*)"|“([^”]*)”/
-  NEGATION = /(?<![\w'])(?:not|no|none|nor|neither|never|cannot|without|except|avoid|instead\s+of|
-              (?:rather|other)\s+than|(?:any|every)thing\s+but|\w+n['’]t)(?![\w'])/ix
+  # Abbreviations whose period doesn't end a sentence.
+  ABBREVIATION = /\b(?:Dr|Mrs?|Ms|St|Prof|Jr|Sr|vs|etc|e\.g|i\.e)\./i
+  # Not inside a longer or a hyphenated word: "no" isn't a negation in "Noël" or "no-reply".
+  NEGATION = /(?<![[:word:]'’-])(?:not|no|none|nor|neither|never|cannot|without|except|avoid|instead\s+of|
+              (?:rather|other)\s+than|(?:any|every)thing\s+but|[[:alpha:]]+n['’]t)(?![[:word:]'’-])/ix
   # The choice that lets someone type a text value.
   TYPE_IT = "type it".freeze
-  # Singulars that the rules of singular would get wrong: "leave" for leaves, "new" for news.
+  # Singulars that the rules of singular would get wrong: "leave" for leaves, "new" for news,
+  # "alia" for an alias.
   SINGULARS = { "leaves" => "leaf", "lives" => "life", "knives" => "knife", "wives" => "wife", "wolves" => "wolf",
-                "shelves" => "shelf", "halves" => "half", "news" => "news", "means" => "means",
-                "goods" => "goods", "odds" => "odds", "customs" => "customs", "series" => "series",
-                "species" => "species" }.freeze
-  private_constant :ARTICLES, :QUOTED, :NEGATION, :TYPE_IT, :SINGULARS
+                "shelves" => "shelf", "halves" => "half",
+                **%w[news means goods odds customs series species alias analysis basis bias canvas chaos dns gas
+                     https ios lens tls].to_h { [_1, _1] } }.freeze
+  private_constant :ARTICLES, :QUOTED, :ABBREVIATION, :NEGATION, :TYPE_IT, :SINGULARS
 
   # @private
-  def self.normalize(text) = text.to_s.downcase.split.join(" ")
+  # The text in lower case, with one plain space where there's any kind of space.
+  def self.normalize(text) = text.to_s.downcase.gsub(/[[:space:]]+/, " ").strip
 
   # @private
   # The text as it's compared whatever its case: "Straße" and "STRASSE" give the same.
-  def self.fold(text) = text.to_s.downcase(:fold).split.join(" ")
+  def self.fold(text) = text.to_s.downcase(:fold).gsub(/[[:space:]]+/, " ").strip
 
   # @private
-  def self.alternatives(words) = words.map { |w| w.split.map { Regexp.escape(_1) }.join('\s+') }.join("|")
+  # The source of a pattern for any of these words or phrases.
+  def self.alternatives(words)
+    words.map { |w| normalize(w).split.map { Regexp.escape(_1) }.join("[[:space:]]+") }.join("|")
+  end
+
+  # @private
+  # The source of a pattern that isn't found inside a longer or a hyphenated word, in any
+  # alphabet: "on" isn't in "garçon", nor "rich" in "Zürich". A number isn't found inside a
+  # longer one either: the 5 of 1.5 and the 9 of 16:9 aren't numbers of their own.
+  def self.whole(source)
+    "(?<![[:word:]-])(?:(?!\\d)|(?<!\\d[.:]))(?:#{source})(?![[:word:]-])(?:(?<!\\d)|(?![.:]\\d))"
+  end
 
   # @private
   # A text file's content. It should be UTF-8, unless it starts with a byte order mark that says otherwise.
@@ -57,7 +73,7 @@ module NLtoYAML
   # @private
   # The name with its last word in the singular: "powers" gives "power", "zebras" gives "zebra".
   def self.singular(name)
-    name.sub(/(\w+)\z/) do |word|
+    name.sub(/([[:word:]]+)\z/) do |word|
       SINGULARS.fetch(word) do
         case word
         when /[^aeiou]ies\z/i then word.sub(/ies\z/i, "y")
@@ -72,7 +88,7 @@ module NLtoYAML
   # @private
   # The name with its last word in the plural: "power" gives "powers", "day" gives "days".
   def self.plural(name)
-    name.sub(/(\w+)\z/) do |word|
+    name.sub(/([[:word:]]+)\z/) do |word|
       case word
       when *SINGULARS.values then SINGULARS.key(word)
       when /[^aeiou]y\z/i then word.sub(/y\z/i, "ies")
@@ -121,6 +137,7 @@ require_relative "nltoyaml/writer"
 require_relative "nltoyaml/guide"
 require_relative "nltoyaml/answers"
 require_relative "nltoyaml/askers"
+require_relative "nltoyaml/sentence"
 require_relative "nltoyaml/reader"
 require_relative "nltoyaml/request"
 require_relative "nltoyaml/batch"

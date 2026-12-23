@@ -183,7 +183,16 @@ One setting per idea, one sentence per line. List items and plain paragraphs bot
 
 The YAML key is the setting's name with spaces turned into underscores (`theme_colour`). A setting
 is also named by its last word (`colour`), unless another setting shares that word. Plurals name
-the same setting ("powers", "power"). The order of the sentences doesn't matter.
+the same setting ("powers", "power"). The order of the sentences doesn't matter. A colon can come
+before the values: "The size can be: small, medium or large." "Several of", "one or more of" and
+"any number of" say the same as "any of".
+
+In the YAML, a setting whose values are all numbers gets a number (`columns: 2`, `line_height:
+1.5`), and one whose values are true and false gets true or false. Any other value is text, in
+quotes where YAML needs them to keep it text (`newsletter: 'on'`, `year: '2026'`). That goes for
+every value of a setting where only some are numbers ("1, 2 or auto"), or where one wouldn't come
+back as it's written: 3.10 would become 3.1, and 007 would become 7. To let people write "on" and
+"off" for true and false, add "On means true." and "Off means false."
 
 In "By default, it is living.", "it" is the setting of the sentence before. A setting that already
 has values only gets more with "can also be": a second "can be" or "is either" is refused, to
@@ -256,15 +265,21 @@ rest, so "I'd like a weekly newsletter that goes out on Friday mornings." is fin
   in `The sender name is "Le Petit Journal" and every subject starts with "[LPJ]".`, "subject"
   names the subject prefix.
 - Say what you don't want, before or after it: `Use Liquid, not ERB.`, `Anything but red.`,
-  `Red isn't right.` If that leaves a choice open, it asks. A value that's a word like "none" or
-  "no" is read as the value: `The border should be none.`
+  `Red isn't right.` If that leaves a choice open, it asks. A "not" stops where another setting
+  gets a clause of its own: in `I don't want a red theme and the border should be thin.`, the
+  border is thin. A value that's a word like "none" or "no" is read as the value when the
+  sentence names its setting: `The border should be none.`
 - If two sentences set the same setting, it asks which value to keep. A setting that takes several
   values gathers them from every sentence instead, and "no fire power" takes one out.
 - Settings left out get their default, if they have one.
+- A number like 1.5, 9:00 or 16:9 is one word: `The line height is 1.5.` doesn't also set 5
+  columns.
+- Nothing is read inside a web or an email address: `See https://example.com/red.` sets nothing.
 - List items, paragraphs and several sentences per line all work. Headings, comments
   (`<!-- -->`) and fenced code blocks are skipped. Quote marks (`>`), bold, italics and links are
   read as plain text, and struck-out text is left out. Sentences aren't split after Dr., Mr.,
-  Mrs., Ms., St., Prof., Jr., Sr., vs., etc., e.g. or i.e.
+  Mrs., Ms., St., Prof., Jr., Sr., vs., etc., e.g. or i.e. A line that ends with a colon goes
+  with what comes next: `Theme:`, then `- green` on the next line, is read as "Theme: green".
 
 ## Commands and options
 
@@ -294,8 +309,10 @@ place of the definitions:
     nltoyaml settings.rb request.md
 
 A settings file is read, never run. Only plain values in `SETTINGS` and `FILLER` count: strings,
-lists, hashes, `words([...])` and constants holding those. Methods or script parts in the file
-are ignored, and anything computed is refused with the line that isn't plain.
+numbers, lists, hashes, `words([...])` and constants holding those. Methods or script parts in
+the file are ignored, and anything computed is refused with the line that isn't plain. A slip in
+a file edited by hand is reported too, like an option that doesn't exist or a synonym for a word
+that isn't one of the values.
 
 ## Using it from Ruby
 
@@ -306,8 +323,8 @@ questions. Each one comes with its choices (`nil` when any text will do):
 
     schema = NLtoYAML.load("definitions.md")
     request = NLtoYAML::Request.new(schema).read(File.read("request.md"))
-    request.config          # the settings read so far, nested as in the YAML
-    request.values          # the same, flat, by key ("animal", "dragon.tongue")
+    request.config          # the settings read so far, as they go in the YAML
+    request.values          # the same, flat, by key ("animal", "dragon.tongue"), each value as text
     request.problems.each do |result|
       result.problems.each do |question|
         puts "#{result.sentence}: #{question.prompt} #{question.choices.inspect}"

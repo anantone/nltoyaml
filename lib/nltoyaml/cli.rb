@@ -209,10 +209,9 @@ module NLtoYAML
     end
 
     def load_schema(path, ui)
-      text = NLtoYAML.read_file(path)
       return SettingsFile.load(path) if File.extname(path) == ".rb"
 
-      definitions = Definitions.new(text)
+      definitions = Definitions.new(NLtoYAML.read_file(path))
       definitions.problems.each { ui.puts "?? #{_1.sentence}", "   #{_1.message}" }
       return definitions.schema if definitions.problems.empty?
 

@@ -170,4 +170,18 @@ class AnswersTest < Minitest::Test
       assert_equal %(---\ntitle: '"Leaf" and "Twig"'\n), run_cli(*args)[1]
     end
   end
+
+  def test_a_file_can_start_like_any_yaml_file
+    Dir.mktmpdir do |dir|
+      request = File.join(dir, "request.md")
+      File.write(request, "The theme should be gren.\n")
+      answers = File.join(dir, "answers.yml")
+      File.write(answers, <<~YAML)
+        ---
+        The theme should be gren.:
+          I don't know "gren". Which theme colour did you mean?: green
+      YAML
+      assert_equal "---\ntheme_colour: green\n", run_cli(website, request, "-n", "-y", "-a", answers, "-o", "-")[1]
+    end
+  end
 end

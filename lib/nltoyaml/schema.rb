@@ -15,6 +15,9 @@ module NLtoYAML
     def initialize(settings, filler: FILLER)
       raise Error, "no settings defined" if settings.empty?
 
+      twice = settings.map(&:key).tally.find { |_, count| count > 1 }
+      raise Error, "two settings have the key #{twice.first}" if twice
+
       @settings = settings
       @filler = filler
       settings.each do |s|
@@ -25,7 +28,7 @@ module NLtoYAML
       settings.each { |s| s.names.each { (@owners[NLtoYAML.fold(_1)] ||= []) << s } }
       add_number_forms
       names = NLtoYAML.alternatives(@owners.keys.sort_by { -_1.length })
-      @names = Regexp.new("(?<![\\w-])(?:#{names})(?![\\w-])", Regexp::IGNORECASE)
+      @names = Regexp.new(NLtoYAML.whole(names), Regexp::IGNORECASE)
     end
 
     # @param key [String, Symbol]
@@ -77,15 +80,23 @@ module NLtoYAML
     # Where the word, or its singular or plural, is in the text outside the places taken.
     def word_at(text, word, taken)
       forms = NLtoYAML.alternatives([word, NLtoYAML.singular(word), NLtoYAML.plural(word)].uniq)
-      text.to_enum(:scan, /(?<![\w-])(?:#{forms})(?![\w-])/i).map { Regexp.last_match }
+      text.to_enum(:scan, /#{NLtoYAML.whole(forms)}/i).map { Regexp.last_match }
           .find { |m| taken.none? { _1.cover?(m.begin(0)) } }
     end
 
     def check(s)
+      raise Error, "#{s.key}: a name can't be empty" if s.names.any? { NLtoYAML.fold(_1).empty? }
+
       under = s.path[0..-2].each_index.map { s.path[0.._1].join(".") }.find { self[_1] }
       raise Error, "#{s.key}: #{under} is a setting, so nothing can go under it" if under
 
       check_links(s)
+      check_default(s)
+    end
+
+    def check_default(s)
+      raise Error, "#{s.key}: it takes one value, so its default can't be a list" if s.default.is_a?(Array) && !s.many?
+
       wrong = s.quoted? ? [] : Array(s.default) - s.choices
       raise Error, "#{s.key}: the default #{wrong.join(", ")} isn't one of its values" if wrong.any?
     end
@@ -93,6 +104,8 @@ module NLtoYAML
     # only: and never: name values of another setting, and never: of one that takes a single value.
     def check_links(s)
       [s.only, s.never].compact.flat_map(&:to_a).each do |key, values|
+        raise Error, "#{s.key}: only and never are about other settings, not about itself" if key == s.key
+
         other = self[key] or raise Error, "#{s.key}: there's no setting #{key}"
         wrong = Array(values) - other.choices
         raise Error, "#{s.key}: #{wrong.join(", ")} isn't a value of #{key}" if wrong.any?

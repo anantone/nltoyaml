@@ -68,7 +68,7 @@ module NLtoYAML
     def read
       questions = nil
       NLtoYAML.read_file(@path).each_line(chomp: true).with_index(1).with_object({}) do |(line, number), saved|
-        next if line.strip.empty? || line.lstrip.start_with?("#")
+        next if line.strip.empty? || line.lstrip.start_with?("#") || line.rstrip == "---"
 
         m = LINE.match(line.rstrip)
         if m && m[:indent].empty? then questions = saved[text(m[:key])] = {}

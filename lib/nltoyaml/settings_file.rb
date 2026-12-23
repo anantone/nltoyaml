@@ -4,9 +4,12 @@ module NLtoYAML
   # Reads a ready settings file (.rb), like the ones `nltoyaml define` writes.
   #
   # The file is parsed, never run. Only SETTINGS and FILLER are read, and they may hold only plain
-  # values: strings, lists, hashes, words([...]) and constants holding those. Anything else in the
-  # file, like methods or a script part, is ignored.
+  # values: strings, numbers, lists, hashes, words([...]) and constants holding those. Anything
+  # else in the file, like methods or a script part, is ignored.
   module SettingsFile
+    OPTIONS = %i[names values synonyms shades many default only never say].freeze
+    private_constant :OPTIONS
+
     # @param path [String]
     # @return [Schema]
     # @raise [Error] if the file isn't valid Ruby, has no SETTINGS, or SETTINGS holds more than plain values
@@ -25,15 +28,39 @@ module NLtoYAML
     def self.setting(key, options)
       raise Error, "#{key}: its options should be a hash" unless options.is_a?(Hash)
 
+      options = options.transform_keys { _1.to_s.to_sym }
+      check_key(key, options)
       common = common_options(key, options)
       return Setting.new(**common, quoted: true) unless options[:values]
 
+      Setting.new(**common, values: values(key, options), qualifiers: options[:shades] == true,
+                            many: options[:many] == true)
+    end
+
+    # A key needs a name for each level, and its options are among the known ones.
+    def self.check_key(key, options)
+      parts = key.split(".", -1)
+      if parts.empty? || parts.any?(&:empty?)
+        raise Error, %(#{key.inspect} can't be a key: it needs a name, like "theme_colour" or "dragon.tongue")
+      end
+
+      unknown = options.keys - OPTIONS
+      raise Error, "#{key}: #{unknown.first} isn't an option (#{OPTIONS.join(", ")})" if unknown.any?
+    end
+
+    # Each word a request can use, with the value it stands for.
+    def self.values(key, options)
       values = list(options[:values], key, "values").to_h { [NLtoYAML.normalize(_1), _1] }
       synonyms = options[:synonyms] || {}
       raise Error, "#{key}: synonyms should be a hash" unless synonyms.is_a?(Hash)
 
-      synonyms.each { |word, value| values[NLtoYAML.normalize(word.to_s)] = value.to_s }
-      Setting.new(**common, values:, qualifiers: options.key?(:shades), many: options[:many] == true)
+      synonyms.each do |word, value|
+        meant = values[NLtoYAML.normalize(value)]
+        raise Error, "#{key}: the synonym #{word} should stand for one of the values, not #{value}" unless meant
+
+        values[NLtoYAML.normalize(word)] = meant
+      end
+      values
     end
 
     # The options every setting can have, checked.
@@ -76,11 +103,11 @@ module NLtoYAML
       raise Error, "#{key}: #{what} should be a list of words, like words(%w[red green])"
     end
 
-    private_class_method :setting, :common_options, :check, :check_say, :check_never, :list
+    private_class_method :setting, :check_key, :values, :common_options, :check, :check_say, :check_never, :list
 
     # Turns the parsed file's plain values into Ruby values, without running anything.
     class Literals
-      # Option values that only count by being there; they aren't read.
+      # Options that only count by being there, unless they're false or nil; their values aren't read.
       PRESENCE = %i[shades].freeze
       # nil, true and false.
       KEYWORDS = { Prism::NilNode => nil, Prism::TrueNode => true, Prism::FalseNode => false }.freeze
@@ -113,6 +140,7 @@ module NLtoYAML
       def value(node)
         case node
         when Prism::StringNode then node.unescaped
+        when Prism::IntegerNode, Prism::FloatNode then node.slice
         when Prism::SymbolNode then node.unescaped.to_sym
         when *KEYWORDS.keys then KEYWORDS[node.class]
         when Prism::ArrayNode then node.elements.map { value(_1) }
@@ -124,12 +152,17 @@ module NLtoYAML
       end
 
       def hash_value(node)
-        node.elements.to_h do |pair|
+        node.elements.each_with_object({}) do |pair, hash|
           not_plain(pair) unless pair.is_a?(Prism::AssocNode)
           key = value(pair.key)
-          [key, PRESENCE.include?(key) || value(pair.value)]
+          raise Error, "#{@path}:#{pair.location.start_line}: #{key} is there twice" if hash.key?(key)
+
+          hash[key] = PRESENCE.include?(key) ? there?(pair.value) : value(pair.value)
         end
       end
+
+      # false and nil turn such an option off. Anything else turns it on, read or not.
+      def there?(node) = KEYWORDS.fetch(node.class, true) ? true : false
 
       def call(node)
         not_plain(node) if node.block

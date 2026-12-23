@@ -30,4 +30,21 @@ class GuideTest < Minitest::Test
     assert out.start_with?("# What you can ask for\n")
     assert_equal 1, run_cli("guide").first
   end
+
+  def test_the_example_leaves_out_a_sentence_that_would_change_another
+    schema = NLtoYAML::Definitions.new("- The mode can be depth or light.\n- A light plan can be big or red.\n").schema
+    guide = NLtoYAML::Guide.markdown(schema)
+    assert_includes guide, "    The mode is depth.\n"
+    refute_includes guide, "The light plan is big."
+  end
+
+  def test_a_name_that_ends_in_s_is_not_always_a_plural
+    schema = NLtoYAML::Definitions.new(<<~MD).schema
+      - The alias can be short or long.
+      - The DNS can be internal or external.
+    MD
+    assert_includes NLtoYAML::Guide.markdown(schema), "    The alias is short.\n    The dns is internal.\n"
+    refute schema["alias"].plural?
+    assert_empty schema.mentions("Use the DN, with alia.")
+  end
 end

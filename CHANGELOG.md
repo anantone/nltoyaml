@@ -2,12 +2,64 @@
 
 ## Unreleased
 
-- Reading requests: a quote left over after the text settings named have theirs goes to a text
-  setting named by a word of its name, without a question: in `The sender name is "Le Petit
-  Journal" and every subject should start with "[LPJ]".`, "subject" names the subject prefix.
-- Reading requests: a name in the same clause as a quote or a value is nearer than one across a
-  comma, a semicolon, "and", "but", "or", "so" or "then", however many words away: `Subjects
-  start with "[LPJ]" and the sender name is "Le Petit Journal".` no longer asks.
+- In the YAML, a setting whose values are all numbers gets a number (`columns: 2`, not `columns:
+  '2'`), and one whose values are true and false gets true or false. Other values stay text, like
+  "on", "yes" or a text in quotes. So do all the values of a setting where only some are numbers,
+  or where one wouldn't come back as it's written (3.10 would become 3.1). An app that compared
+  such a value with `"2"` now gets `2`. `Request#config` holds the same types, and
+  `Request#values` keeps the text.
+- Reading requests:
+  - A quote left over after the text settings named have theirs goes to a text setting named by
+    a word of its name, without a question: in `The sender name is "Le Petit Journal" and every
+    subject should start with "[LPJ]".`, "subject" names the subject prefix.
+  - A name in the same clause as a quote or a value is nearer than one across a comma, a
+    semicolon, "and", "but", "or", "so" or "then", however many words away: `Subjects start with
+    "[LPJ]" and the sender name is "Le Petit Journal".` no longer asks.
+  - A word with accented letters is one word: "on" was read in "garçon", "rich" in "Zürich", and
+    the "No" of "Noël" as a negation.
+  - A negation inside a hyphenated word isn't one: "no-reply", "no-nonsense", "never-ending".
+  - A "not" stops where another setting gets a clause of its own: in "I don't want a red theme
+    and the border should be thin.", the border is thin. Right before a name, it covers only
+    that name: "No border and a green theme."
+  - A value that's a word like "no" or "none" is read as the value only when the sentence names
+    its setting: "No red theme, please." no longer sets a newsletter to no.
+  - The guess for a text without quotes keeps the periods and commas inside it
+    ("hello@example.com", "1.2", "Mr. Fox", "1,000 days"), and drops a stray quote mark.
+  - Nothing is read inside a web or an email address: "See https://example.com/red." set red.
+  - A number like 1.5, 3.10, 9:00 or 16:9 is one word: "The line height is 1.5." also set 5
+    columns, and "The margin is 10.5." was read as 10. One that isn't a value is asked about
+    whole.
+  - Any kind of space goes between words, like the no-break spaces of pasted text.
+  - The values of a list, and the questions, follow the order of the sentence.
+- Markdown:
+  - A line that ends with a colon goes with what comes next: "Theme:", then "- green".
+  - A line that starts with "#1" isn't a heading, and a line of dashes under a sentence only
+    separates: neither is skipped any more.
+  - Any line break ends a line (a lone carriage return, a vertical tab from a word processor),
+    and soft hyphens and zero-width spaces no longer split a word.
+- Definitions:
+  - A colon can come before the values: "The size can be: small, medium or large."
+  - "Several of", "some of" and "many of" are read like "any of": "The sizes can be several of
+    10, 20 or 30." gave a first value "of 10". They also follow "is" or "are", like "one or more
+    of", and a colon after them keeps the list: "can be any of: …".
+  - A word like "many" or "several" can be a value itself: "The count can be many or few."
+  - A value keeps the colon inside it: "The ratio can be 16:9 or 4:3." gave "9" and "4:3". The
+    colon after the name of a list needs its space: "several powers: fire or air".
+  - A default said another way, like "(default: small)" or ", small by default", is reported
+    with what to write, instead of being read as a value.
+  - Names that end in s without being plurals, like "alias", "analysis" or "DNS", are written
+    with "is", and names with accents have their plural ("cafés").
+- Settings files:
+  - `shades: false` turns shades off, numbers are read as values (`default: 2`), and options
+    can have string keys.
+  - Reported instead of ignored: an option that doesn't exist, a synonym for a word that isn't a
+    value, a list as the default of a setting that takes one value, `only:` or `never:` about
+    the setting itself, a key given twice, and an empty key, name or value.
+  - The default of a setting that takes several values is always a list.
+- The guide's example leaves out a sentence that wouldn't read back as what it says, and keeps
+  the others.
+- An answers file can start with `---`.
+- `Schema.new` refuses two settings with the same key.
 
 ## 0.4.0
 

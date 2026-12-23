@@ -3,9 +3,13 @@ module NLtoYAML
   module DefinitionForms
     CALLED = /\A(?:the\s+)?(?<subject>.+?)\s+(?:is|are|can|may)\s+also\s+(?:be\s+)?(?:called|known\s+as|named)\s+
               (?<names>.+)\z/ix
-    CHOICE = /\A(?:the\s+)?(?<subject>.+?)\s+(?:(?:can|could|may|must|should|will)\s+(?<also>also\s+)?(?:be|have)
-                                               |(?:is|are)\s+(?<also2>also\s+)?(?<kind>one\s+of|either|any\s+of))
-              \s+(?<values>.+)\z/ix
+    # Words that say a setting takes several values. "Any" only does with "of": "any text" is something else.
+    MANY = /several|some|many|one\s+or\s+(?:more|several)/i
+    # After "is" or "are", the values follow "one of", "either" or words for several that end with "of".
+    CHOICE = /\A(?:the\s+)?(?<subject>.+?)\s+
+              (?:(?:can|could|may|must|should|will)\s+(?<also>also\s+)?(?:be|have)
+                |(?:is|are)(?<also2>\s+also)?(?:\s+(?:one\s+of|either)|(?=\s+(?:#{MANY}|any(?:\s+number)?)\s+of\b)))
+              \s*:?\s+(?<values>.+)\z/ix
     MEANS = /\A(.+?)\s+(?:also\s+)?(?:means?|stands?\s+for)\s+(.+)\z/i
     NEVER = /\A(?<subject>.+?)\s+(?:(?:does|do|can|may|must|should|will)\s*(?:not|n['’]t)|cannot|never)\s+
              (?:have|has|get)\s+(?:an?\s+|any\s+)?(?<what>.+)\z/ix
@@ -14,13 +18,18 @@ module NLtoYAML
     DEFAULT_FIRST = /\Aby\s+default,?\s+(?<subject>.+?)\s+(?:is|are|will\s+be)\s+(?<value>.+)\z/i
     DEFAULT_LAST = /\A(?<subject>.+?)\s+(?:is|are|will\s+be)\s+(?<value>.+?),?\s+by\s+default\z/i
     POSSESSIVE = /\A(?:the\s+|an?\s+)?(?<owner>.+?)(?:['’]s|s['’])\s+(?<name>.+)\z/i
-    SEVERAL = /\A(?:several|some|many|any\s+(?:number\s+)?of|one\s+or\s+more(?:\s+of)?)\s+/i
-    NAMED_LIST = /\A(?<name>[^:"“]+?)\s*:\s*(?<items>.+)\z/
+    # The same words at the start of the values, unless they're a value themselves ("many or few").
+    SEVERAL = /\A(?:(?:#{MANY})(?:\s+of)?|any\s+(?:number\s+)?of)\s*:?\s+(?!(?:and|or)\s)/i
+    # A name before the values, as in "several powers: fire or air". The colon of a value like
+    # 16:9 has no space after it.
+    NAMED_LIST = /\A(?<name>[^:"“,()]+?)\s*:\s+(?<items>.+)\z/
+    # A value that tries to say it's the default, in a way that isn't read.
+    ODD_DEFAULT = /\bby\s+default\b|\bdefault\s*:|\(.*\bdefault\b|\bdefault\b.*\)/i
     PRONOUN = /\A(?:it|they|this|that)\z/i
     SHADES = /\b(?:shades?|tints?)\b/i
     FREE_TEXT = /\bquot(?:es?|ed)\b|\Aany(?:thing|\s+text)\b/i
-    private_constant :CALLED, :CHOICE, :MEANS, :NEVER, :HAS_NO, :INLINE_DEFAULT, :DEFAULT_FIRST, :DEFAULT_LAST,
-                     :POSSESSIVE, :SEVERAL, :NAMED_LIST,
+    private_constant :MANY, :CALLED, :CHOICE, :MEANS, :NEVER, :HAS_NO, :INLINE_DEFAULT, :DEFAULT_FIRST,
+                     :DEFAULT_LAST, :POSSESSIVE, :SEVERAL, :NAMED_LIST, :ODD_DEFAULT,
                      :PRONOUN, :SHADES, :FREE_TEXT
     # The kinds of sentences, in the order they're tried.
     FORMS = [[:called, [CALLED]], [:default, [DEFAULT_FIRST, DEFAULT_LAST]], [:never, [NEVER, HAS_NO]],
@@ -60,7 +69,8 @@ module NLtoYAML
       @settings = {}
       @origin = {}
       @touched = {}
-      typed = Markdown.sentences(markdown).flat_map { clauses(_1) }.map { classify(_1) }
+      sentences = Markdown.sentences(markdown).map { _1.gsub(/[[:space:]]+/, " ") }
+      typed = sentences.flat_map { clauses(_1) }.map { classify(_1) }
       messages = read_all(typed)
       @settings = @settings.sort_by { |key, _| @origin[key] }.to_h
       @problems = typed.each_with_index.filter_map do |(sentence, type, _), i|
@@ -123,7 +133,7 @@ module NLtoYAML
     def definition?(text)
       _, type, m = classify(text)
       case type
-      when :choice then !m[:subject].match?(/[,;]/) && !m[:values].include?(":")
+      when :choice then !m[:subject].match?(/[,;]/) && !m[:values].sub(SEVERAL, "").match?(/:\s/)
       when :called then !m[:subject].match?(/[,;]/)
       when :means then !text.include?(";") && !m[2].match?(/\b(?:means?|stands?\s+for)\b/i)
       when :shades then text.match?(/\A\s*(?:shades?|tints?)\b/i)
@@ -145,7 +155,7 @@ module NLtoYAML
     # The values part of a choice, whether it's a list, and the name given before a colon.
     def value_text(m)
       text = m[:values]
-      many = text.match?(SEVERAL) || m[:kind].to_s.match?(/\Aany/i)
+      many = text.match?(SEVERAL)
       text = text.sub(SEVERAL, "")
       named = text.match(NAMED_LIST)
       named ? [named[:items], many, named[:name]] : [text, many, nil]
@@ -225,7 +235,13 @@ module NLtoYAML
       s.qualifiers = true if items.reject! { _1.match?(SHADES) }
       return "no values given" if items.empty?
 
-      items.filter_map { add_value(s, _1, _1) }.first
+      odd = items.grep(ODD_DEFAULT).first
+      odd ? odd_value(s, odd) : items.filter_map { add_value(s, _1, _1) }.first
+    end
+
+    def odd_value(s, item)
+      %("#{item}" isn't read as a value. For a default, write "(by default)" right after its value, ) +
+        %(or "By default, the #{s.phrase} is …")
     end
 
     # The values that "(by default)" follows become the default.
@@ -420,6 +436,6 @@ module NLtoYAML
 
     def bare(text) = NLtoYAML.normalize(text.to_s.delete("\"“”").sub(/\A\s*(?:the|an?)\s+/i, ""))
 
-    def mentions?(text, name) = text.match?(/(?<![\w-])#{NLtoYAML.alternatives([name])}(?![\w-])/i)
+    def mentions?(text, name) = text.match?(/#{NLtoYAML.whole(NLtoYAML.alternatives([name]))}/i)
   end
 end

@@ -47,20 +47,23 @@ module NLtoYAML
     end
 
     # One sentence per setting, for one consistent request: of the settings that belong to a
-    # choice, only those of the choice the example makes. Kept only if it all reads back with no
-    # question.
+    # choice, only those of the choice the example makes. A sentence is left out if it doesn't
+    # read back as what it says, on its own or after the others.
     def self.example(schema)
       picked = {}
-      sentences = schema.settings.filter_map do |s|
+      schema.settings.each do |s|
         next if s.only && !Array(picked[s.owner.first]).include?(s.owner.last)
         next if s.never&.any? { |key, values| values.include?(picked[key]) }
 
         picked[s.key] = sample(s)
-        sentence(s, picked[s.key])
       end
-      return [] unless reads?(schema, sentences)
+      picked = together(schema, picked) unless reads?(schema, picked)
+      picked.select { |key, value| reads?(schema, { key => value }) }.map { |key, value| sentence(schema[key], value) }
+    end
 
-      sentences.select { reads?(schema, [_1]) }
+    # The values that still read back right as each one is added to those before it.
+    def self.together(schema, picked)
+      picked.each_with_object({}) { |(key, value), kept| kept[key] = value if reads?(schema, kept.merge(key => value)) }
     end
 
     def self.sample(s)
@@ -75,10 +78,16 @@ module NLtoYAML
       "The #{s.label} #{verb} #{shown}."
     end
 
-    def self.reads?(schema, sentences) = Request.new(schema).read(sentences.join("\n")).problems.empty?
+    # Whether these values, written as the example's sentences, are read back as the same values.
+    def self.reads?(schema, picked)
+      text = picked.map { |key, value| sentence(schema[key], value) }.join("\n")
+      request = Request.new(schema).read(text)
+      request.problems.empty? && picked.all? { |key, value| request.values[key] == value }
+    end
 
     def self.sample_text(s) = "My #{s.phrase}"
 
-    private_class_method :section, :limits, :values, :example, :sample, :sentence, :reads?, :sample_text
+    private_class_method :section, :limits, :values, :example, :together, :sample, :sentence, :reads?,
+                         :sample_text
   end
 end

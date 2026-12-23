@@ -14,7 +14,7 @@ module NLtoYAML
     # @return [Hash{String => String}] for values read as a plain shade, what was written (like "light green")
     attr_reader :notes
     # @return [Hash{String => String}] for a choice made because a setting that belongs to it was
-    #   given, the key of that setting: {"animal" => "dragon.tongue"}
+    #   given, the key of that setting: `{"animal" => "dragon.tongue"}`
     attr_reader :implied
     # @return [Array<String>] the keys of the values that come from defaults
     attr_reader :defaulted
@@ -48,12 +48,15 @@ module NLtoYAML
       self
     end
 
-    # @return [Hash] the settings, ready for YAML; those that belong to a choice go under it:
-    #   {"animal" => "dragon", "dragon" => {"tongue" => "forked"}}
+    # @return [Hash] the settings, ready for YAML. Those that belong to a choice go under it:
+    #   `{"animal" => "dragon", "dragon" => {"tongue" => "forked"}}`. A setting whose values are all
+    #   numbers gives a number (`{"columns" => 2}`), and one whose values are true and false gives
+    #   true or false; any other value is the text it is in {#values}.
     def config
       @values.each_with_object({}) do |(key, value), config|
-        *parents, last = @schema[key].path
-        parents.inject(config) { |level, part| level[part] ||= {} }[last] = value
+        setting = @schema[key]
+        *parents, last = setting.path
+        parents.inject(config) { |level, part| level[part] ||= {} }[last] = setting.typed(value)
       end
     end
 

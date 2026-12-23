@@ -97,4 +97,70 @@ class DefinitionsTest < Minitest::Test
       TEXT
     end
   end
+
+  def test_any_kind_of_space_goes_between_the_words_of_a_definition
+    schema = NLtoYAML::Definitions.new("- The theme\u00A0colour can\u00A0be green or dark\u2009red.\n").schema
+    assert_equal "theme_colour", schema.settings.first.key
+    assert_equal({ "green" => "green", "dark red" => "dark red" }, schema["theme_colour"].values)
+  end
+
+  def test_names_with_accents_have_their_plural
+    schema = NLtoYAML::Definitions.new("- The café can be open or closed.\n").schema
+    assert_equal 1, schema.mentions("Both cafés are open.").size
+    assert_empty schema.mentions("The cafétéria is open.")
+  end
+
+  def test_a_colon_can_come_before_the_values
+    schema = NLtoYAML::Definitions.new(<<~MD).schema
+      - The size can be: small, medium or large.
+      - The format is one of: HTML, text.
+    MD
+    assert_equal [%w[small medium large], %w[HTML text]], schema.settings.map(&:choices)
+  end
+
+  def test_a_default_said_another_way_is_reported_not_read_as_a_value
+    ["The size can be small or large (default: small).",
+     "The size can be small or large, small by default."].each do |sentence|
+      message = NLtoYAML::Definitions.new("- #{sentence}\n").problems.first.message
+      assert_includes message, %(isn't read as a value. For a default, write "(by default)" right after its value)
+    end
+    schema = NLtoYAML::Definitions.new("- The theme can be default or dark.\n").schema
+    assert_equal %w[default dark], schema["theme"].choices
+  end
+
+  def test_a_default_is_a_list_once_the_setting_takes_several_values
+    schema = NLtoYAML::Definitions.new(<<~MD).schema
+      - The state can be bare (by default) or leafy.
+      - The state can also be any of mossy.
+    MD
+    assert_equal ["bare"], schema["state"].default
+  end
+
+  def test_the_words_for_several_values
+    ["can be several of", "can be some of", "can be many of", "can be one or several of", "can be any of:",
+     "can be several:", "are several of", "are one or more of", "are any number of", "are also some of"].each do |words|
+      sizes = NLtoYAML::Definitions.new("- The sizes #{words} 10, 20 or 30.\n").schema["sizes"]
+      assert_equal [%w[10 20 30], true], [sizes.choices, sizes.many?], words
+    end
+  end
+
+  def test_a_word_for_several_can_be_a_value_itself
+    schema = NLtoYAML::Definitions.new(<<~MD).schema
+      - The count can be many or few.
+      - The copies can be several, two or one.
+    MD
+    assert_equal [%w[many few], %w[several two one]], schema.settings.map(&:choices)
+    assert schema.settings.none?(&:many?)
+  end
+
+  def test_a_value_keeps_the_colon_inside_it
+    schema = NLtoYAML::Definitions.new(<<~MD).schema
+      - The ratio can be 16:9 (by default) or 4:3, and the start can be 9:00 or 10:30.
+      - The homepage can be https://a.example or https://b.example.
+      - A page can have several parts: header, body or footer.
+    MD
+    assert_equal [%w[16:9 4:3], %w[9:00 10:30], %w[https://a.example https://b.example], %w[header body footer]],
+                 schema.settings.map(&:choices)
+    assert_equal "16:9", schema["ratio"].default
+  end
 end

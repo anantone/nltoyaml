@@ -291,4 +291,133 @@ class ReaderTest < Minitest::Test
     assert_reads website, "The theme: -", { "theme_colour" => "red" }, "red",
                  asked: ["Which theme colour did you mean?"]
   end
+
+  def test_a_word_with_accents_is_one_word
+    schema = NLtoYAML::Definitions.new(<<~MD).schema
+      - The newsletter can be on or off.
+      - The frequency can be daily, weekly or monthly.
+      - The format can be rich or plain.
+      - The café can be open or closed.
+    MD
+    assert_reads schema, "Send the Noël edition weekly.", { "frequency" => "weekly" }, asked: []
+    assert_reads schema, "Ask the garçon for the weekly edition.", { "frequency" => "weekly" }, asked: []
+    assert read(schema, "We are based in Zürich.").first.skipped
+    assert_reads schema, "The cafés are open.", { "café" => "open" }, asked: []
+  end
+
+  def test_a_negation_inside_a_hyphenated_word_is_not_one
+    assert_reads website, "I want a no-nonsense green theme.", { "theme_colour" => "green" },
+                 asked: [], notes: { "theme_colour" => "no-nonsense green" }
+    assert_reads website, "A not-so-dark green theme.", { "theme_colour" => "green" }, asked: []
+    assert_reads newsletter, "Send it from no-reply@example.com weekly.", { "frequency" => "weekly" }, asked: []
+    assert_reads newsletter, "A never-ending weekly newsletter.", { "frequency" => "weekly" }, asked: []
+  end
+
+  def test_any_kind_of_space_goes_between_words
+    tree = NLtoYAML.load(File.join(EXAMPLES, "tree/definitions.md"))
+    assert_reads tree, "A tree with\u00A0leaves.", { "state" => "with leaves" }, asked: []
+    assert_reads website, "The theme\u00A0colour\u2009is\u202Fgreen.", { "theme_colour" => "green" }, asked: []
+    assert_reads website, "The title\u00A0is\u00A0“Dix\u00A0ans”.", { "title" => "Dix\u00A0ans" }, asked: []
+  end
+
+  def test_a_list_and_its_questions_follow_the_order_of_the_sentence
+    schema = NLtoYAML::Definitions.new(<<~MD).schema
+      - The starters can be any of soup, salad or bread.
+      - The sides can be any of salad, rice or bread.
+    MD
+    assert_reads schema, "The sides are rice and bread.", { "sides" => %w[rice bread] }, asked: []
+    assert_reads schema, "Rice, then bread.", { "sides" => %w[rice bread] }, "sides",
+                 asked: [%("bread" is for which setting?)]
+  end
+
+  def test_a_text_without_quotes_keeps_its_periods
+    assert_reads office, "The contact email is hello@example.com.", { "contact_email" => "hello@example.com" }, 1,
+                 asked: [%(The contact email has no quotes. Did you mean "hello@example.com"?)]
+    assert_reads office, "The version is 1.2.", { "version" => "1.2" }, 1
+    assert_reads office, "The homepage is https://example.com/blue.", { "homepage" => "https://example.com/blue" }, 1
+    assert_reads office, "The title is Mr. Fox.", { "title" => "Mr. Fox" }, 1
+    assert_reads office, "The title is 1,000 Days, the theme is red.",
+                 { "theme_colour" => "red", "title" => "1,000 Days" }, 1
+    assert_reads office, 'The title is "Leaf.', { "title" => "Leaf" }, 1,
+                 asked: [%(The title has no quotes. Did you mean "Leaf"?)]
+  end
+
+  def test_values_and_names_inside_an_address_are_not_read
+    assert read(office, "See https://example.com/red for what I mean.").first.skipped
+    assert read(office, "Write to red.fox@example.com about the www.example.com/border page.").first.skipped
+    assert_reads office, "The theme is red, as on www.example.com/blue.", { "theme_colour" => "red" }, asked: []
+    senders = NLtoYAML::Definitions.new("- The sender can be news@example.com or info@example.com.\n").schema
+    assert_reads senders, "Send it from info@example.com.", { "sender" => "info@example.com" }, asked: []
+  end
+
+  def test_a_negation_stops_at_a_clause_about_another_setting
+    assert_reads office, "I don't want a red theme and the border should be thin.",
+                 { "theme_colour" => "green", "border" => "thin" }, "green",
+                 asked: ["You said not red. Which theme colour then?"]
+    assert_reads office, "The theme isn't red and the border is thin.",
+                 { "theme_colour" => "blue", "border" => "thin" }, "blue"
+    assert_reads office, 'Not red and the title is "Leaf".', { "theme_colour" => "blue", "title" => "Leaf" }, "blue"
+    assert_reads office, "I don't want a red theme or a thick border.",
+                 { "theme_colour" => "green", "border" => "thin" }, "green", "thin",
+                 asked: ["You said not red. Which theme colour then?", "You said not thick. Which border then?"]
+  end
+
+  def test_a_negation_right_before_a_name_covers_only_that_name
+    assert_reads office, "No border and a green theme.", { "theme_colour" => "green", "border" => "none" }, "none",
+                 asked: ["Which border did you mean?"]
+    assert_reads office, "Without a border and with a green theme.", { "theme_colour" => "green" }, "leave it out"
+  end
+
+  def test_a_word_like_no_is_a_value_only_of_a_setting_that_is_named
+    assert_reads office, "No newsletter, thanks.", { "newsletter" => "no" }, asked: []
+    assert_reads office, "No red theme, please.", { "theme_colour" => "blue" }, "blue",
+                 asked: ["You said not red. Which theme colour then?"]
+    assert read(office, "None of that.").first.settings.empty?
+  end
+
+  def test_a_number_like_1_5_or_16_9_is_one_word
+    assert_reads numbers, "The line height is 1.5.", { "line_height" => "1.5" }, asked: []
+    assert_reads numbers, "The python version is 3.10.", { "python_version" => "3.10" }, asked: []
+    assert_reads numbers, "A 1.5 line height, 2 columns.", { "columns" => "2", "line_height" => "1.5" }, asked: []
+    assert_reads numbers, "A 4:3 ratio with 3 columns.", { "columns" => "3", "ratio" => "4:3" }, asked: []
+    assert_reads numbers, "Start at 9:00, 5 columns, line height 2.",
+                 { "columns" => "5", "line_height" => "2", "start" => "9:00" }, asked: []
+  end
+
+  def test_a_number_that_is_not_a_value_is_asked_about_whole
+    assert_reads numbers, "The margin is 10.5.", { "margin" => "10" }, "10",
+                 asked: [%(I don't know "10.5". Which margin did you mean?)]
+    assert_reads numbers, "Columns: 3.5", { "columns" => "3" }, "3",
+                 asked: [%(I don't know "3.5". Which columns did you mean?)]
+    assert_reads numbers, "The ratio is 16:10.", { "ratio" => "16:9" }, "16:9",
+                 asked: [%(I don't know "16:10". Which ratio did you mean?)]
+    assert_reads numbers, "Start at 9:15.", { "start" => "9:00" }, "9:00",
+                 asked: [%(I don't know "9:15". Which start did you mean?)]
+  end
+
+  private
+
+  def numbers
+    @numbers ||= NLtoYAML::Definitions.new(<<~MD).schema
+      - The columns can be 1, 2, 3, 4 or 5.
+      - The line height can be 1.2, 1.5 or 2.
+      - The python version can be 3.9, 3.10 or 3.11.
+      - The margin can be 0, 10 or 20.
+      - The ratio can be 16:9 or 4:3.
+      - The start can be 9:00 or 10:30.
+    MD
+  end
+
+  def office
+    @office ||= NLtoYAML::Definitions.new(<<~MD).schema
+      - The theme colour can be green, red or blue.
+      - The theme colour is also called the theme.
+      - The border can be none, thin or thick.
+      - The newsletter can be yes or no.
+      - The title can be any text in quotes.
+      - The contact email can be any text in quotes.
+      - The version can be any text in quotes.
+      - The homepage can be any text in quotes.
+    MD
+  end
 end
