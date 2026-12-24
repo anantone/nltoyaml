@@ -19,6 +19,13 @@ module NLtoYAML
     # What follows a value that's turned down: "Red is not what I want."
     REJECTED = /\A\s+(?:(?:is|are|was|were)\s+(?:not|never|no\s+longer)\b
                        |(?:is|are|was|were|does|do|did|wo|ca)n['’]t\b)/ix
+    # The same with the other verbs written in full: "Red does not work.", "Red cannot be used."
+    # Not "do not", which gives an order more often than it follows a value: "… do not be late."
+    REJECTED_IN_FULL = /\A\s+(?:cannot\b|(?:does|did|will|can)\s+(?:not|never|no\s+longer)\b)/i
+    # A word with a capital letter. After a value, it starts a new line of the request.
+    NEW_LINE = /\A\s+\p{Lu}\p{Ll}/
+    # What joins two values: "red and blue", "the red or the blue".
+    LISTED = /\A\s+(?:and|or)\s+(?:(?:the|an?)\s+)?\z/i
     # After a name, the verb of a clause of its own: "… and the border should be thin."
     VERB = /\A\s*(?:[:=]|(?:is|are|was|were|will|won|would|should|must|shall|can|could|may|might|has|have)
                        (?:n['’]t)?\b)/ix
@@ -29,8 +36,8 @@ module NLtoYAML
     # The words after a name that may be its text: up to a comma or the end of the sentence,
     # with the periods inside "example.com", "1.2" or "Mr. Fox".
     TEXT = /\A(?:#{ABBREVIATION}|[^,;.!?]|[.!?](?=\S)|(?<=\d),(?=\d))*/
-    private_constant :Quote, :COPULA, :CLAUSE_END, :VALUE_SPOT, :WORD, :LINKS, :REJECTED, :VERB, :JOINED, :ADDRESS,
-                     :TEXT
+    private_constant :Quote, :COPULA, :CLAUSE_END, :VALUE_SPOT, :WORD, :LINKS, :REJECTED, :REJECTED_IN_FULL,
+                     :NEW_LINE, :LISTED, :VERB, :JOINED, :ADDRESS, :TEXT
 
     # @return [String] the sentence as it's written
     attr_reader :text
@@ -76,8 +83,11 @@ module NLtoYAML
     # Whether what's at this place is negated, like the value after "not".
     def negated?(at) = @negated.any? { _1.cover?(at) }
 
-    # Whether a value is turned down, before or after it: "not red", "Red is not what I want."
-    def turned_down?(hit) = negated?(hit.at) || @plain[hit.stop..].match?(REJECTED)
+    # Whether a value of these settings is turned down, before or after it: "not red", "Red is not
+    # what I want.", "Red does not work."
+    def turned_down?(hit, settings)
+      negated?(hit.at) || verb_at?(hit.stop, REJECTED) || turned_down_in_full?(hit, settings)
+    end
 
     # The setting of the pool that's named nearest to a value or a quote (the range it takes in
     # the sentence), if there's just one.
@@ -127,7 +137,7 @@ module NLtoYAML
       @hits = values_found
       @said = unshadowed(@schema.mentions(@plain)).reject { in_address?(_1.at, _1.stop) }
       @named = @said.flat_map(&:settings).uniq
-      @hits = longest(@hits.reject { |s, hit| part_of_name?(hit) || (negation?(hit) && !@named.include?(s)) })
+      @hits = longest(meant(@hits.reject { |_, hit| part_of_name?(hit) }))
       @negated = negations
     end
 
@@ -136,9 +146,39 @@ module NLtoYAML
       hits.reject { |_, hit| in_address?(hit.at, hit.stop) }
     end
 
-    # A value that's a word like "no" or "none". It's only read as the value of a setting that
-    # the sentence names: "No newsletter, thanks." but not "No red theme, please."
-    def negation?(hit) = @plain[hit.at...hit.stop].match?(/\A#{NEGATION}\z/)
+    # The values that are meant as values. A word like "no" or "none" is one only for a setting
+    # that the sentence names: "No newsletter, thanks." but not "No red theme, please." A filler
+    # word like "on" is one when the sentence names its setting or gives another of its values,
+    # when it's all there is, or when it stands out by its capitals: "Turn the tracking on." and
+    # "We are based in the US.", but not "Send it on Sunday." or "Tell us more."
+    def meant(hits)
+      given = hits.select { |_, hit| own?(hit) }.map(&:first)
+      hits.select { |s, hit| own?(hit) || @named.include?(s) || (filler?(hit) && (given.include?(s) || alone?(hit))) }
+    end
+
+    # A value that's read wherever it is: not a word like "no", and not a filler word, unless
+    # that one stands out by its capitals.
+    def own?(hit) = !negation?(hit) && (!filler?(hit) || capitals?(hit))
+
+    def written(hit) = @plain[hit.at...hit.stop]
+
+    def negation?(hit) = written(hit).match?(/\A#{NEGATION}\z/)
+
+    def filler?(hit) = @schema.filler.include?(written(hit).downcase)
+
+    # Whether a filler word of two letters or more stands out by its capitals: all in capitals, or
+    # with the capital it's defined with, when that isn't just the capital of the sentence's first
+    # word. Another word for a value ("May means 5.") isn't kept as it's defined: any capital does.
+    def capitals?(hit)
+      word = written(hit)
+      return false if word.size < 2 || word == word.downcase
+
+      defined = word == hit.value || NLtoYAML.fold(word) != NLtoYAML.fold(hit.value)
+      word == word.upcase || (defined && @plain[0...hit.at].match?(/[[:alnum:]]/))
+    end
+
+    # Whether a value is all there is in the sentence.
+    def alone?(hit) = !"#{@plain[0...hit.at]}#{@plain[hit.stop..]}".match?(/[[:alnum:]]/)
 
     # Whether these places are part of a web or email address, and not the whole of it.
     def in_address?(at, stop)
@@ -192,6 +232,28 @@ module NLtoYAML
     # The name right after a negation, which is all it covers then: in "No border and a green
     # theme.", green isn't turned down.
     def name_after(at) = @said.find { _1.at >= at && @plain[at..._1.at].match?(/\A\s*(?:(?:the|an?|any)\s+)?\z/i) }
+
+    # Whether a negated verb starts here. It doesn't when its first word has a capital letter,
+    # which starts a new line of the request, or when its "not" is part of a name or of a value,
+    # like that of "do not disturb mode".
+    def verb_at?(at, pattern)
+      rest = @plain[at..]
+      m = rest.match(pattern)
+      !m.nil? && !rest.match?(NEW_LINE) && @negated.any? { (at...(at + m.end(0))).cover?(_1.begin) }
+    end
+
+    # Whether a verb in full turns down the value before it. It does when no other value of
+    # these settings is next to it. After two values joined by "and" or "or", which of the two is
+    # meant is asked: "Monday or Tuesday will not work." And with another one after the verb, the
+    # "not" is about that one: "Red cannot replace blue."
+    def turned_down_in_full?(hit, settings)
+      return false unless verb_at?(hit.stop, REJECTED_IN_FULL)
+
+      scope = @negated.find { _1.begin >= hit.stop }
+      @hits.none? do |s, h|
+        settings.include?(s) && ((h.stop <= hit.at && @plain[h.stop...hit.at].match?(LISTED)) || scope.cover?(h.at))
+      end
+    end
 
     # Where a clause about a setting starts after "and" or "or": in "I don't want a red theme and
     # the border should be thin.", "not" doesn't reach the border.

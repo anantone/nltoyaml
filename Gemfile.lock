@@ -1,7 +1,7 @@
 PATH
   remote: .
   specs:
-    nltoyaml (0.5.0)
+    nltoyaml (0.5.1)
 
 GEM
   remote: https://rubygems.org/
@@ -67,7 +67,7 @@ CHECKSUMS
   language_server-protocol (3.17.0.6)
   lint_roller (1.1.0)
   minitest (6.1.0)
-  nltoyaml (0.5.0)
+  nltoyaml (0.5.1)
   parallel (2.3.0)
   parser (3.3.14.0)
   prism (2.2.0-x86_64-linux-gnu)

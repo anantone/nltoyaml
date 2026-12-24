@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.5.1 (2026-12-24)
+
+- Reading requests, when a value is turned down by the verb after it ("Red isn't right."):
+  - The verb counts when it's written in full: "Red does not work.", "Red did not work.", "Red
+    will not do." and "Red cannot be used." set red, where "Red doesn't work." turned it down.
+    Not "do not", which gives an order more often than it follows a value. A verb in full isn't
+    read when another value of the same setting is joined to that one by "and" or "or", or comes
+    after the verb in its clause: "Monday or Tuesday will not work." asks which of the two, and
+    "Red cannot replace blue." gives red, both as before. Like the short forms, a verb in full is
+    taken for a "no" whatever comes after it, and follows the value from a next line in small
+    letters: with a format that can be HTML or text, "HTML will not be a problem." now gives
+    text, as "HTML won't be a problem." did, and so does "i want html" with "cannot wait to see
+    it" on the next line.
+  - A verb with just its first letter in capitals starts a new line of the request, and isn't
+    read as following the value: with "The theme should be red" and "Don't use ERB or Serbea" on
+    the next line, it asked which theme colour then. So "Red Isn't Right." no longer turns red
+    down, where "Red isn't right." and "RED ISN'T RIGHT." do.
+  - The "not" of a name isn't the verb of the value before it: with a "can't miss banner" that
+    can be big or small, "A big can't miss banner." made it small.
+- Reading requests, when a value is a filler word (one of `NLtoYAML::FILLER`, like "on", "it",
+  "a" or "all"):
+  - It's read as the value when the sentence names its setting, when it gives another value of
+    that setting that isn't such a word, or when the word is the whole sentence. With a tracking
+    that can be on or off, "Send it on Sunday." turned the tracking on. "Turn the tracking on."
+    still does, and "Switch it from off to on." still asks which.
+  - It's also read where its capitals make it stand out, if it has two letters or more: all in
+    capitals anywhere, or, when it isn't the sentence's first word, with the capital it has in
+    the definitions (any capital, for a word given with "means"). With a country that can be FR,
+    IT or US, "Make it blue." set it to IT and "Tell us more." to US, and "We are based in the
+    US." still gives US.
+  - What's no longer read: such a word in a sentence that says nothing else of its setting, as
+    in "Turn it on.", "Send it to all." or "I want plain emails." for a style that can be plain.
+    The same goes for "may" in small letters, "May" as a first word, and a single letter like
+    the "A" of "An A, please."
+- The README said more than the code does in a few places, which are corrected: where a "not"
+  after a value is read, what "it" stands for in a default and which of two defaults counts, how
+  to write "can also be", where the order of "is also called" and "means" sentences matters, "A
+  pizza can have a thin crust or a thick crust." when the pizza is a value of another setting,
+  how a setting can still get the name of a value, and `-n`, which leaves the final "Is this
+  correct?" in place. The help for `-n` no longer says "never ask".
+
 ## 0.5.0 (2026-12-23)
 
 - In the YAML, a setting whose values are all numbers gets a number (`columns: 2`, not `columns:
@@ -83,12 +124,12 @@
     thin or thick." was refused, and "Ham can have a light smoke or a strong smoke." before "A
     pizza's toppings can be any of cheese, ham or olives." gave a setting called "ham".
   - A sentence whose subject is a value of another setting is about that value wherever it is,
-    so a setting can't have the name of a value. "The light can be on or off." made a setting
-    of its own before "A page's mode can be depth or light.", and was refused after it. It's
-    refused in both places, and the message says what to do for a setting of its own: give it
-    a name that isn't a value, like "the room light". The same goes for the words that "a forked
-    tongue or a normal tongue" turns into values: "The normal can be big or small." made a
-    setting. Two sentences that lean on each other, each about a value or a part the other one
+    so it can't make a setting with the name of a value. "The light can be on or off." made a
+    setting of its own before "A page's mode can be depth or light.", and was refused after it.
+    It's refused in both places, and the message says what to do for a setting of its own: give
+    it a name that isn't a value, like "the room light". The same goes for the words that "a
+    forked tongue or a normal tongue" turns into values: "The normal can be big or small." made
+    a setting. Two sentences that lean on each other, each about a value or a part the other one
     gives, are still read in the order they're written.
   - A value in quotes is kept as it's written, and the article before it isn't a value: `The
     title can be a "big one" or "The Works".` gave "a", "big one" and "Works". After "can be

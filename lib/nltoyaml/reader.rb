@@ -69,7 +69,7 @@ module NLtoYAML
 
     def take_group(group)
       hit = group.first[1]
-      return group.each { |s, h| exclude(s, h.value) } if @sentence.turned_down?(hit)
+      return group.each { |s, h| exclude(s, h.value) } if @sentence.turned_down?(hit, group.map(&:first))
 
       owners(group.map(&:first), hit.at...hit.stop, %("#{hit.phrase}")).each do |s|
         add_hit(s, group.find { _1.first == s }[1])

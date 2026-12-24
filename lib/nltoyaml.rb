@@ -11,6 +11,9 @@ module NLtoYAML
   class Error < StandardError; end
 
   # Words skipped when looking for a value. A settings file can add its own with a FILLER constant.
+  # A value that's one of them, like "on", is only read where something marks it as a value: the
+  # sentence names its setting, gives another of its values or has nothing else, or the word
+  # stands out by its capitals.
   FILLER = %w[a an the is are be was it its this that and or also of to in on for with as by use using
               like love want need prefer pick choose make set go do try keep change switch just plain pure
               please i we you me us my our your but so if then than at from into some any all very really

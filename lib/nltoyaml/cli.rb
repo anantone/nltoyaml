@@ -149,7 +149,9 @@ module NLtoYAML
           options.answers = file
         end
         o.on("-y", "--yes", "Save without the final confirmation") { options.yes = true }
-        o.on("-n", "--no-questions", "Never ask: unclear sentences are rejected") { options.questions = false }
+        o.on("-n", "--no-questions", "Ask nothing about the sentences: unclear ones are rejected") do
+          options.questions = false
+        end
         o.on("-v", "--version", "Show the version") { options.show = :version }
         o.on("-h", "--help", "Show this help") { options.show = :help }
       end

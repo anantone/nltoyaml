@@ -193,6 +193,44 @@ class ReaderTest < Minitest::Test
     assert_reads website, "Make it green if it isn't already.", { "theme_colour" => "green" }, asked: []
   end
 
+  def test_a_value_is_turned_down_by_a_verb_written_in_full
+    ["Red does not work.", "Red did not work.", "Red will not do.", "Red cannot be used.", "Red can not be used.",
+     "Red will never do.", "Red can no longer be used."].each do |sentence|
+      assert_reads website, sentence, { "theme_colour" => "green" }, "green",
+                   asked: ["You said not red. Which theme colour then?"]
+    end
+    assert_reads website, "Red cannot be used, so blue.", { "theme_colour" => "blue" }, asked: []
+    # "Do not" gives an order more often than it follows a value, and "would not" isn't a no.
+    assert_reads website, "I want red do not be late.", { "theme_colour" => "red" }, asked: []
+    assert_reads website, "Red would not be bad.", { "theme_colour" => "red" }, asked: []
+  end
+
+  def test_a_verb_in_full_is_not_read_next_to_another_value_of_the_setting
+    # After two values joined by "and" or "or", which one is meant is asked.
+    assert_reads newsletter, "Monday or Tuesday will not work.", { "send_day" => "Monday" }, "Monday",
+                 asked: ["Which send day did you mean?"]
+    assert_reads newsletter, "Monday, Tuesday and Friday cannot be used.", { "send_day" => "Friday" }, "Friday",
+                 asked: ["Which send day did you mean?"]
+    # With another value after the verb, the "not" is about that one.
+    assert_reads website, "Red cannot replace blue.", { "theme_colour" => "red" }, asked: []
+    assert_reads website, "I want red cannot stand blue", { "theme_colour" => "red" }, asked: []
+    # A value across a comma, or of another setting, isn't next to it.
+    assert_reads website, "I want red, blue will not do.", { "theme_colour" => "red" }, asked: []
+    assert_reads newsletter, "A weekly newsletter, and Monday does not work.",
+                 { "frequency" => "weekly", "send_day" => "Sunday" }, "Sunday",
+                 asked: ["You said not Monday. Which send day then?"]
+  end
+
+  def test_a_verb_with_a_capital_letter_starts_a_new_line
+    # The lines of a paragraph are read as one sentence.
+    request = NLtoYAML::Request.new(website).read("The theme should be red\nDon't use ERB or Serbea\n")
+    assert_empty request.problems
+    assert_equal({ "theme_colour" => "red", "template_engine" => "Liquid" }, request.values)
+    assert_reads website, "I want Liquid Cannot stand ERB", { "template_engine" => "Liquid" }, asked: []
+    assert_reads website, "RED ISN'T RIGHT.", { "theme_colour" => "green" }, "green",
+                 asked: ["You said not red. Which theme colour then?"]
+  end
+
   def test_filler_words_are_not_shades
     assert_reads website, "Not red but blue.", { "theme_colour" => "blue" }, asked: []
     assert_reads website, "I want my theme very light green.", { "theme_colour" => "green" },
@@ -325,6 +363,17 @@ class ReaderTest < Minitest::Test
     assert_reads schema, "The no smoking area is the terrace, not the roof.", { "no_smoking_area" => "terrace" },
                  asked: []
     assert_reads schema, "The do not disturb mode is not on.", { "do_not_disturb_mode" => "off" }, asked: []
+    assert_reads schema, "Turn on do not disturb mode.", { "do_not_disturb_mode" => "on" }, asked: []
+  end
+
+  def test_the_not_of_a_name_is_not_the_verb_of_the_value_before_it
+    schema = NLtoYAML::Definitions.new(<<~MD).schema
+      - The can't miss banner can be big or small.
+      - The will not fix label can be red or grey.
+    MD
+    assert_reads schema, "A big can't miss banner.", { "can_t_miss_banner" => "big" }, asked: []
+    assert_reads schema, "A red will not fix label.", { "will_not_fix_label" => "red" }, asked: []
+    assert_reads schema, "Big can't be right for the can't miss banner.", { "can_t_miss_banner" => "small" }, asked: []
   end
 
   def test_any_kind_of_space_goes_between_words
@@ -387,6 +436,64 @@ class ReaderTest < Minitest::Test
     assert_reads office, "No red theme, please.", { "theme_colour" => "blue" }, "blue",
                  asked: ["You said not red. Which theme colour then?"]
     assert read(office, "None of that.").first.settings.empty?
+  end
+
+  def test_a_filler_word_is_a_value_where_something_marks_it_as_one
+    assert_reads marked, "Send it on Sunday.", { "send_day" => "Sunday" }, asked: []
+    assert read(marked, "Turn it on.").first.skipped
+    # The sentence names its setting.
+    assert_reads marked, "Turn the tracking on.", { "tracking" => "on" }, asked: []
+    assert_reads marked, "Switch on tracking.", { "tracking" => "on" }, asked: []
+    # It gives another value of the setting, and asks which, as with any two values.
+    assert_reads marked, "It's off now, turn it on.", { "tracking" => "on" }, "on",
+                 asked: ["Which tracking did you mean?"]
+    assert_reads marked, "Turn it off on Friday.", { "tracking" => "off", "send_day" => "Friday" }, "off",
+                 asked: ["Which tracking did you mean?"]
+    # It's all there is.
+    assert_reads marked, "On.", { "tracking" => "on" }, asked: []
+    truth = NLtoYAML::Definitions.new("- The tracking can be true or false.\n- On means true.\n").schema
+    assert read(truth, "Send it on Sunday.").first.skipped
+    assert_reads truth, "The tracking is on.", { "tracking" => "true" }, asked: []
+  end
+
+  def test_a_filler_word_stands_out_by_its_capitals
+    assert_reads marked, "We are based in the US.", { "country" => "US" }, asked: []
+    assert_reads marked, "US customers only.", { "country" => "US" }, asked: []
+    assert read(marked, "Tell us more about it.").first.skipped
+    assert_reads marked, "We start in May.", { "start_month" => "May" }, asked: []
+    # The capital of a first word is any word's, and a single letter is no mark.
+    assert read(marked, "May we start soon?").first.skipped
+    assert read(marked, "We may start soon.").first.skipped
+    assert read(marked, "A big change, please.").first.skipped
+    # With the name of the setting, it's read however it's written.
+    assert_reads marked, "The country is us.", { "country" => "US" }, asked: []
+    assert_reads marked, "The start month is may.", { "start_month" => "May" }, asked: []
+    assert_reads marked, "The grade is A.", { "grade" => "A" }, asked: []
+  end
+
+  def test_a_filler_word_with_a_capital_in_the_definitions_is_read_like_any_other
+    toggle = NLtoYAML::Definitions.new("- The tracking can be On or Off.\n- The day can be Friday or Sunday.\n").schema
+    assert_reads toggle, "Turn the tracking on.", { "tracking" => "On" }, asked: []
+    assert_reads toggle, "on", { "tracking" => "On" }, asked: []
+    assert_reads toggle, "Send it on Sunday.", { "day" => "Sunday" }, asked: []
+    assert_reads toggle, "It was off, turn it on.", { "tracking" => "On" }, "On",
+                 asked: ["Which tracking did you mean?"]
+    codes = NLtoYAML::Definitions.new("- The country can be France or Italy.\n- IT means Italy.\n").schema
+    assert_reads codes, "Our office is in IT.", { "country" => "Italy" }, asked: []
+    assert read(codes, "Make it nice.").first.skipped
+    # Another word for a value isn't kept as it's defined: inside the sentence, any capital does.
+    months = NLtoYAML::Definitions.new("- The start month can be 4, 5 or 6.\n- May means 5.\n").schema
+    assert_reads months, "We start in May.", { "start_month" => "5" }, asked: []
+    assert read(months, "We may start soon.").first.skipped
+    assert read(months, "May we start soon?").first.skipped
+  end
+
+  def test_a_filler_word_of_a_settings_file_is_such_a_word_too
+    values = { "um" => "um", "fast" => "fast" }
+    pace = NLtoYAML::Setting.new(key: "pace", phrase: "pace", names: ["pace"], values:)
+    schema = NLtoYAML::Schema.new([pace], filler: NLtoYAML::FILLER + ["um"])
+    assert read(schema, "Um, make it nice.").first.skipped
+    assert_reads schema, "The pace is um.", { "pace" => "um" }, asked: []
   end
 
   def test_a_number_like_1_5_or_16_9_is_one_word
@@ -493,6 +600,16 @@ class ReaderTest < Minitest::Test
       - The margin can be 0, 10 or 20.
       - The ratio can be 16:9 or 4:3.
       - The start can be 9:00 or 10:30.
+    MD
+  end
+
+  def marked
+    @marked ||= NLtoYAML::Definitions.new(<<~MD).schema
+      - The tracking can be on or off.
+      - The send day can be Friday or Sunday.
+      - The country can be FR, IT or US.
+      - The start month can be April, May or June.
+      - The grade can be A, B or C.
     MD
   end
 

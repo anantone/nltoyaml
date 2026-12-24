@@ -88,8 +88,8 @@ sentence gives two, and which value to keep when a later sentence changes an ear
 Where a choice starts with a number, the choices have letters instead (`a) 2`, `b) 3`), so that
 a number you type is never taken for a place in the list.
 
-To answer later, in a file, add `-n` (never ask) and `-a answers.yml`. Nothing is saved yet, and
-the questions are written to `answers.yml` with their choices:
+To answer later, in a file, add `-n` (ask nothing about the sentences) and `-a answers.yml`.
+Nothing is saved yet, and the questions are written to `answers.yml` with their choices:
 
     The theme should be gren.:
       # Choices:
@@ -203,12 +203,25 @@ In the YAML, a setting whose values are all numbers gets a number (`columns: 2`,
 quotes where YAML needs them to keep it text (`newsletter: 'on'`, `year: '2026'`). That goes for
 every value of a setting where only some are numbers ("1, 2 or auto"), or where one wouldn't come
 back as it's written: 3.10 would become 3.1, and 007 would become 7. To let people write "on" and
-"off" for true and false, add "On means true." and "Off means false."
+"off" for true and false, add "On means true." and "Off means false." ("On" is one of the common
+words that are read with more care in a request: see [Writing requests](#writing-requests).)
 
-In "By default, it is living.", "it" is the setting of the sentence before. A setting that already
-has values only gets more with "can also be", which comes after the sentence that gives the first
-ones: a second "can be" or "is either" is refused, to keep two different things apart (`check`
-says how to name the second one).
+In "By default, it is living.", "it" is the setting of the last sentence before it that says what
+a setting can be. Of two sentences that give the same setting a default, the last one counts, and
+"(by default)" in a list of values gives way to either. When a name or a word given with "is also
+called" or "means" is used to give another one, the sentence that gives it comes first: "The theme
+colour is also called the hue." before "The hue is also called the tone.", and "Tiny means small."
+before "Wee means tiny." An "is also called" can't start from a name given with "means".
+
+A setting that already has values only gets more with "also" right after the verb, as in "can also
+be" or "is also one of": a second "can be" or "is either" is refused, to keep two different things
+apart (`check` says how to name the second one). The sentence with "also" comes after the one that
+gives the first values. It names
+the setting in full, with what it belongs to if the first one says so: "The theme colour can also
+be purple.", "A tree's leaves can also be yellow." With another name for it ("The colour can also
+be purple.") or without what it belongs to ("The leaves can also be yellow."), the sentence makes
+a setting of its own, and can get another sentence refused: `check` shows the extra setting, or
+the refusal.
 
 When a possessive names something that's neither a setting nor a value ("A tree's leaves"), the
 settings are about that thing, and the setting is an ordinary one (`leaves`). Only one such thing
@@ -221,9 +234,13 @@ thick.": the word all the values end with names the setting, and the rest is the
 thin`). The sentence stays about the pizza, with its values whole (`pizza: thin crust`), when they
 don't all end with the same word ("a thin crust or extra cheese"), when there's only one value
 and no other sentence about the pizza's crust, or when something else in the definitions goes
-against it: the pizza or the crust is already a setting or a value there, or another sentence
-uses a value as it's written ("A thick crust can have …", "Deep pan means thick crust."). `check`
-shows which of the two you got.
+against it: the pizza is already a setting there, the crust is already a setting or a value, or
+another sentence uses a value as it's written ("A thick crust can have …", "Deep pan means thick
+crust."). `check` shows which of the two you got. With a pizza that has values of its own ("The
+pizza can be small or large."), the second of the two sentences is refused, as a second "can be".
+When the pizza is a value of another setting ("The dish can be a pizza or a pie."), the sentence
+is about that choice, and `crust` goes under it: see
+[Settings that belong to one choice](#settings-that-belong-to-one-choice).
 
 ### Rules between settings
 
@@ -251,8 +268,10 @@ about a setting that takes several values.
 When a sentence is about a value of another setting, like "dragon", its setting only exists for
 that choice. Its name comes from the noun the choices share ("a forked tongue or a normal tongue"
 is a tongue), from a possessive ("a zebra's stripes"), or from the word before a colon ("several
-powers: …"). In the YAML it goes under the choice, and the YAML only has the branch chosen. With
-the definitions in `examples/animals/`, "I want a unicorn with fire and air powers." gives:
+powers: …"). In the YAML it goes under the choice, and the YAML only has the branch chosen. The
+value is named as it's given: another word for it ("Wyrm means dragon.") doesn't make "A wyrm can
+have …" a sentence about the dragon. With the definitions in `examples/animals/`, "I want a
+unicorn with fire and air powers." gives:
 
     animal: unicorn
     unicorn:
@@ -269,9 +288,9 @@ dragon with it. Two choices can each have a setting with the same name, like a d
 and a zebra's tongue.
 
 A sentence whose subject is a value of another setting is always about that choice, wherever the
-two sentences are. So a setting can't have the name of a value. With "The mode can be depth or
-light.", "The light can be on or off." would be about a light mode, without saying what of it can
-be on or off, and `check` refuses it:
+two sentences are. So it can't make a setting of its own with that name. With "The mode can be
+depth or light.", "The light can be on or off." would be about a light mode, without saying what
+of it can be on or off, and `check` refuses it:
 
     ?? The light can be on or off.
        "light" is a value of mode: say what these are, like "A light's … can be …". For a setting of its own, give it a name that isn't a value.
@@ -281,12 +300,17 @@ under `light`. If it's a setting of its own, name it otherwise: "The room light 
 off." A name can end with a value's word, and the setting then goes by its whole name. The same
 goes for the words that "a forked tongue or a normal tongue" turns into values, forked and normal.
 
-Apart from "it" and "can also be", the order only matters when two sentences lean on each other,
-each one about a value or a part that the other one gives. In "A tree's leaves can be green or
-red." and "The leaves' shape can be a tree or a heart.", the leaves could be the tree's, or the
-tree could be one of the shapes. Such sentences are read in the order they're written, and the
-first one says what the settings are about: here a tree, with leaves that have a shape. The other
-way round, the settings would be about leaves, and `leaves` would go under the shape `tree`.
+Only a sentence that starts with the value is refused that way. "A lamp's light can be on or off."
+or "The glow is also called the light." still gives a setting the name of a value, and "The light
+is on." then sets the mode to light as well: it's best to keep such names apart.
+
+Besides the cases in [Writing definitions](#writing-definitions), the order only matters when two
+sentences lean on each other, each one about a value or a part that the other one gives. In "A
+tree's leaves can be green or red." and "The leaves' shape can be a tree or a heart.", the leaves
+could be the tree's, or the tree could be one of the shapes. Such sentences are read in the order
+they're written, and the first one says what the settings are about: here a tree, with leaves that
+have a shape. The other way round, the settings would be about leaves, and `leaves` would go under
+the shape `tree`.
 
 The choice can be one value of a list. With "The toppings can be any of cheese, ham or olives."
 and "Ham can have a light smoke or a strong smoke.", "Cheese and a strong smoke." adds ham to the
@@ -310,8 +334,32 @@ rest, so "I'd like a weekly newsletter that goes out on Friday mornings." is fin
 - Say what you don't want, before or after it: `Use Liquid, not ERB.`, `Anything but red.`,
   `Red isn't right.` If that leaves a choice open, it asks. A "not" stops where another setting
   gets a clause of its own: in `I don't want a red theme and the border should be thin.`, the
-  border is thin. A value that's a word like "none" or "no" is read as the value when the
-  sentence names its setting: `The border should be none.`
+  border is thin.
+- After a value, the "not" has to be in the verb right after it: "isn't", "aren't", "wasn't",
+  "weren't", "doesn't", "don't", "didn't", "won't" or "can't", or the same in full, except "do
+  not", which gives an order more often. So `Red isn't right.`, `Red does not work.` and `Red
+  cannot be used.` turn red down. With a word in between, the value is taken: `The red theme isn't
+  right.` and `Red really isn't right.` give red. Put the "not" first there: `Not the red theme.`,
+  `The theme isn't red.` And the verb is taken for a "no" whatever comes after it: `HTML won't be
+  a problem.` turns HTML down too.
+- Only the value right before the verb is turned down: `Red and blue aren't right.` gives red.
+  With the verb in full, nothing is turned down when another value of the setting is joined to
+  that one with "and" or "or", or comes after the verb in its clause: `Red and blue will not do.`
+  asks which of the two (a setting that takes several values takes both), and in `Red cannot
+  replace blue.` the "not" is about blue alone. For several values, put the "not" first too: `Not
+  red or blue.`
+- A verb with just its first letter in capitals starts a new line of yours, so it isn't read as
+  following the value: after `The theme should be red`, a line `Don't use ERB` leaves red alone.
+  A line that starts in small letters is read as going on with the sentence.
+- A value that's a word like "none" or "no" is read as the value only when the sentence names its
+  setting: `The border should be none.` A value that's one of the common words nltoyaml skips
+  ("on", "it", "a", "all": the list is `NLtoYAML::FILLER`) is read when the sentence names its
+  setting, when it gives another value of that setting that isn't such a word, or when the word
+  is the whole sentence: `Turn the tracking on.`, but not `Send it on Sunday.` It's also read
+  where its capitals make it stand out, if it has two letters or more: all in capitals anywhere,
+  or, when it isn't the sentence's first word, with the capital it has in the definitions (any
+  capital, for a word given with "means"). So `We are based in the US.` gives US, and `Tell us
+  more.` doesn't.
 - If two sentences set the same setting, it asks which value to keep. A setting that takes several
   values gathers them from every sentence instead, and "no fire power" takes one out.
 - Settings left out get their default, if they have one.
@@ -341,7 +389,7 @@ rest, so "I'd like a weekly newsletter that goes out on Friday mornings." is fin
 | `-o FILE` | Where to write the YAML. Default `config.yml`; `-o -` prints it instead. With a folder of requests, a folder for the YAML files. |
 | `-a FILE` | Save answers to questions in FILE and reuse them next time. With `-n`, open questions go there too. |
 | `-y` | Save without the final "Is this correct?" question. |
-| `-n` | Never ask: unclear sentences are rejected and nothing is saved. |
+| `-n` | Ask nothing about the sentences: unclear ones are rejected and nothing is saved. When they're all clear, the final "Is this correct?" still comes, unless `-y` is there too. |
 | `-v`, `-h` | Show the version, or the help. |
 
 Files are read as UTF-8. Naming the definitions or the request as a file to write is refused, so
